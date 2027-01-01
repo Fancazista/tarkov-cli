@@ -48,6 +48,7 @@ const COMMAND_VALUE_FLAGS = new Set([
   "trader",
   "map",
   "search",
+  "sort",
   "pin-category",
   "level",
   "item",

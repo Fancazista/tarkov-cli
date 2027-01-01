@@ -249,9 +249,27 @@ describe("CLI end-to-end", () => {
           id: TASK_ID,
           name: "Debut",
           trader: { id: "54cb50c76803fa8b248b4571", name: "54cb50c76803fa8b248b4571" },
+          map: { id: MAP_ID, name: MAP_ID },
+          experience: 3000,
           kappaRequired: true,
-          neededKeys: [{ keys: [{ id: KEY_ID, name: "Dorm room 314 marked key" }] }],
-          objectives: [{ type: "shoot", description: "Eliminate 5 Scavs" }],
+          taskRequirements: [{ task: { id: "5936da9e86f7742d6547dbe4", name: "5936da9e86f7742d6547dbe4" }, status: ["complete"] }],
+          neededKeys: [{ keys: [{ id: KEY_ID, name: "Dorm room 314 marked key" }], map: { id: MAP_ID, name: MAP_ID } }],
+          objectives: [{ type: "shoot", description: "Eliminate 5 Scavs", maps: [{ id: MAP_ID, name: MAP_ID }] }],
+        }),
+      },
+      {
+        id: "5936da9e86f7742d6547dbe4",
+        normalizedName: "checking",
+        name: "Checking",
+        shortName: null,
+        wikiTitle: "Checking",
+        json: JSON.stringify({
+          id: "5936da9e86f7742d6547dbe4",
+          name: "Checking",
+          trader: { id: "54cb50c76803fa8b248b4571", name: "54cb50c76803fa8b248b4571" },
+          map: { id: MAP_ID, name: MAP_ID },
+          experience: 4500,
+          objectives: [{ type: "findItem", description: "Find item", item: { id: LEDX_ID, name: "LEDX" } }],
         }),
       },
     ]);
@@ -339,9 +357,60 @@ describe("CLI end-to-end", () => {
 
     const taskRes = runSpawn(["task", "get", "Debut", "--offline"], env);
     expect(taskRes.exitCode).toBe(0);
-    const taskJson = JSON.parse(taskRes.stdout) as { data: { traderName: string }; warnings: string[] };
+    const taskJson = JSON.parse(taskRes.stdout) as {
+      data: {
+        traderName: string;
+        task: {
+          map: { name: string };
+          taskRequirements: Array<{ task: { name: string } }>;
+          objectives: Array<{ maps?: Array<{ name: string }> }>;
+          neededKeys: Array<{ map?: { name: string } }>;
+        };
+      };
+      warnings: string[];
+    };
     expect(taskJson.data.traderName).toBe("Prapor");
+    expect(taskJson.data.task.map.name).toBe("Customs");
+    expect(taskJson.data.task.taskRequirements[0]?.task.name).toBe("Checking");
+    expect(taskJson.data.task.objectives[0]?.maps?.[0]?.name).toBe("Customs");
+    expect(taskJson.data.task.neededKeys[0]?.map?.name).toBe("Customs");
     expect(taskJson.warnings.some((w) => w.includes("kappaRequired"))).toBe(true);
+
+    const taskListRes = runSpawn(["task", "list", "--trader", "Prapor", "--map", "Customs", "--offline"], env);
+    expect(taskListRes.exitCode).toBe(0);
+    const taskList = JSON.parse(taskListRes.stdout).data as Array<{
+      name: string;
+      trader: string;
+      map: string;
+      experience: number | null;
+    }>;
+    expect(taskList.length).toBe(2);
+    expect(taskList.find((t) => t.name === "Debut")).toMatchObject({
+      trader: "Prapor",
+      map: "Customs",
+      experience: 3000,
+    });
+
+    const taskListSortedXp = runSpawn(
+      ["task", "list", "--sort", "xp", "--limit", "1", "--offline"],
+      env,
+    );
+    expect(taskListSortedXp.exitCode).toBe(0);
+    const sortedXpJson = JSON.parse(taskListSortedXp.stdout) as {
+      data: Array<{ name: string; experience: number | null }>;
+      warnings: string[];
+    };
+    expect(sortedXpJson.data.length).toBe(1);
+    expect(sortedXpJson.data[0]?.name).toBe("Checking");
+    expect(sortedXpJson.warnings.some((w) => w.includes("Showing 1 of 2 matching tasks"))).toBe(true);
+
+    const taskListBadSort = runSpawn(["task", "list", "--sort", "bogus", "--offline"], env);
+    expect(taskListBadSort.exitCode).toBe(2);
+    expect(JSON.parse(taskListBadSort.stderr).error.code).toBe("USAGE");
+
+    const itemTasksRes = runSpawn(["item", "get", "LEDX", "--with-tasks", "--offline", "--format", "json"], env);
+    expect(itemTasksRes.exitCode).toBe(0);
+    expect(JSON.parse(itemTasksRes.stdout).data.tasks[0]?.trader).toBe("Prapor");
 
     const taskMd = runSpawn(["task", "get", "Debut", "--offline", "--format", "md"], env);
     expect(taskMd.exitCode).toBe(0);
@@ -352,6 +421,7 @@ describe("CLI end-to-end", () => {
     const keyData = JSON.parse(keyRes.stdout).data;
     expect(keyData.locks.length).toBe(1);
     expect(keyData.tasks.length).toBe(1);
+    expect(keyData.tasks[0]?.trader).toBe("Prapor");
 
     const keyMd = runSpawn(["key", "get", "314", "--offline", "--no-wiki", "--format", "md"], env);
     expect(keyMd.exitCode).toBe(0);
@@ -402,6 +472,50 @@ describe("CLI end-to-end", () => {
     const batch = runSpawn(["price", "get", "--stdin", "--offline", "--format", "json"], env, "LEDX\n314\n");
     expect(batch.exitCode).toBe(0);
     expect(JSON.parse(batch.stdout).data.length).toBe(2);
+
+    const partialBatch = runSpawn(
+      ["task", "get", "--stdin", "--offline", "--format", "json"],
+      env,
+      "MissingTaskXYZ\nDebut\n",
+    );
+    expect(partialBatch.exitCode).toBe(0);
+    const partialJson = JSON.parse(partialBatch.stdout) as {
+      data: Array<{ traderName: string }>;
+      errors?: Array<{ query: string; code: string }>;
+      warnings?: string[];
+    };
+    expect(partialJson.data.length).toBe(1);
+    expect(partialJson.data[0]?.traderName).toBe("Prapor");
+    expect(partialJson.errors?.length).toBe(1);
+    expect(partialJson.errors?.[0]).toMatchObject({ query: "MissingTaskXYZ", code: "NOT_FOUND" });
+    expect(partialJson.warnings?.some((w) => w.includes("1 stdin query(ies) failed"))).toBe(true);
+
+    const partialBatchMd = runSpawn(
+      ["task", "get", "--stdin", "--offline", "--format", "md"],
+      env,
+      "MissingTaskXYZ\nDebut\n",
+    );
+    expect(partialBatchMd.exitCode).toBe(0);
+    expect(partialBatchMd.stdout).toContain("Errors:");
+    expect(partialBatchMd.stdout).toContain("MissingTaskXYZ: [NOT_FOUND]");
+
+    const partialBatchTsv = runSpawn(
+      ["task", "get", "--stdin", "--offline", "--format", "tsv"],
+      env,
+      "MissingTaskXYZ\nDebut\n",
+    );
+    expect(partialBatchTsv.exitCode).toBe(0);
+    expect(partialBatchTsv.stdout).toContain("task\ttraderName");
+    expect(partialBatchTsv.stdout).not.toContain("MissingTaskXYZ");
+    expect(partialBatchTsv.stderr).toContain("MissingTaskXYZ: [NOT_FOUND]");
+
+    const allFailBatch = runSpawn(
+      ["task", "get", "--stdin", "--offline", "--format", "json"],
+      env,
+      "MissingTaskA\nMissingTaskB\n",
+    );
+    expect(allFailBatch.exitCode).toBe(3);
+    expect(JSON.parse(allFailBatch.stderr).error.code).toBe("NOT_FOUND");
   });
 });
 

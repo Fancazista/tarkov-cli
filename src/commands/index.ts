@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { getNumberFlag, parseArgv } from "../cli/args.ts";
-import { formatError, formatResult, resolveOutputFormat } from "../cli/format.ts";
+import { formatBatchErrors, formatError, formatResult, resolveOutputFormat } from "../cli/format.ts";
 import { getHelpText } from "../cli/help.ts";
 import { loadConfig, resolveConfig } from "../config/index.ts";
 import { AppError, EXIT_CODES, type OutputFormat } from "../domain/types.ts";
@@ -150,10 +150,14 @@ export async function runCli(argv: string[], deps: CliRunDeps = {}): Promise<Cli
           });
       }
 
+      const stderr =
+        format === "tsv" && result.errors && result.errors.length > 0
+          ? formatBatchErrors(result.errors).trimStart()
+          : "";
       return {
         exitCode: EXIT_CODES.OK,
         stdout: `${formatResult(result, format)}\n`,
-        stderr: "",
+        stderr,
       };
     } finally {
       store.close();

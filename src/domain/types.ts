@@ -215,6 +215,14 @@ export interface SourceMeta {
   fallbackFrom?: FandomWikiLang;
 }
 
+export interface BatchItemError {
+  query: string;
+  code: Extract<ErrorCode, "NOT_FOUND" | "AMBIGUOUS">;
+  message: string;
+  candidates?: Array<{ id: string; name: string; kind?: string }>;
+  nextCommand?: string;
+}
+
 export interface LookupResult<T> {
   kind: LookupKind;
   mode: GameMode;
@@ -223,6 +231,7 @@ export interface LookupResult<T> {
   data: T;
   sources: SourceMeta[];
   warnings?: string[];
+  errors?: BatchItemError[];
 }
 
 export interface CliError {

@@ -6,6 +6,7 @@ import {
   ENTITY_KINDS,
   isBsgId,
   mapLangToWikiLang,
+  type BatchItemError,
   type EntityKind,
   type FandomWikiLang,
   type GameMode,
@@ -91,6 +92,128 @@ function resolveEntity(
 
 function parseJson<T>(raw: string): T {
   return JSON.parse(raw) as T;
+}
+
+interface TaskRefMaps {
+  traders: Map<string, string>;
+  maps: Map<string, string>;
+  tasks: Map<string, string>;
+}
+
+async function loadEntityNameMap(
+  engine: SyncEngine,
+  mode: GameMode,
+  lang: TarkovLang,
+  kind: "trader" | "map" | "task",
+  endpoint: "traders" | "maps" | "tasks",
+  sources: SourceMeta[],
+  warnings: string[],
+): Promise<Map<string, string>> {
+  let rows = engine.store.listEntities(mode, lang, kind, 2000);
+  if (rows.length === 0 && !engine.offline) {
+    try {
+      const ens = await engine.ensureEndpoint(mode, lang, endpoint);
+      sources.push(ens.source);
+      warnings.push(...ens.warnings);
+      rows = engine.store.listEntities(mode, lang, kind, 2000);
+    } catch (err) {
+      warnings.push(`Could not load ${kind} names: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  const map = new Map<string, string>();
+  for (const row of rows) {
+    map.set(row.id, row.name);
+  }
+  return map;
+}
+
+async function loadTaskRefMaps(
+  engine: SyncEngine,
+  mode: GameMode,
+  lang: TarkovLang,
+  sources: SourceMeta[],
+  warnings: string[],
+  opts: { traders?: boolean; maps?: boolean; tasks?: boolean },
+): Promise<TaskRefMaps> {
+  const [traders, maps, tasks] = await Promise.all([
+    opts.traders
+      ? loadEntityNameMap(engine, mode, lang, "trader", "traders", sources, warnings)
+      : Promise.resolve(new Map<string, string>()),
+    opts.maps
+      ? loadEntityNameMap(engine, mode, lang, "map", "maps", sources, warnings)
+      : Promise.resolve(new Map<string, string>()),
+    opts.tasks
+      ? loadEntityNameMap(engine, mode, lang, "task", "tasks", sources, warnings)
+      : Promise.resolve(new Map<string, string>()),
+  ]);
+  return { traders, maps, tasks };
+}
+
+function hydrateTask(raw: TarkovTask, refs: TaskRefMaps): TarkovTask {
+  return {
+    ...raw,
+    trader: {
+      ...raw.trader,
+      name: refs.traders.get(raw.trader.id) ?? raw.trader.name,
+    },
+    map: raw.map
+      ? { ...raw.map, name: refs.maps.get(raw.map.id) ?? raw.map.name }
+      : raw.map,
+    taskRequirements: raw.taskRequirements?.map((r) => ({
+      ...r,
+      task: { ...r.task, name: refs.tasks.get(r.task.id) ?? r.task.name },
+    })),
+    objectives: raw.objectives?.map((o) =>
+      o.maps
+        ? { ...o, maps: o.maps.map((m) => ({ ...m, name: refs.maps.get(m.id) ?? m.name })) }
+        : o,
+    ),
+    neededKeys: raw.neededKeys?.map((nk) =>
+      nk.map
+        ? { ...nk, map: { ...nk.map, name: refs.maps.get(nk.map.id) ?? nk.map.name } }
+        : nk,
+    ),
+  };
+}
+
+async function runBatchStdin<T>(
+  ctx: CommandContext,
+  warnings: string[],
+  buildOne: (query: string) => Promise<T>,
+): Promise<{ results: T[]; errors?: BatchItemError[] }> {
+  const lines = await readStdinLines(ctx);
+  const results: T[] = [];
+  const errors: BatchItemError[] = [];
+  let firstErr: AppError | null = null;
+
+  for (const line of lines) {
+    try {
+      results.push(await buildOne(line));
+    } catch (err) {
+      if (err instanceof AppError && (err.code === "NOT_FOUND" || err.code === "AMBIGUOUS")) {
+        if (!firstErr) firstErr = err;
+        errors.push({
+          query: line,
+          code: err.code,
+          message: err.message,
+          candidates: err.payload.candidates,
+          nextCommand: err.payload.nextCommand,
+        });
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  if (results.length === 0 && firstErr) {
+    throw firstErr;
+  }
+
+  if (errors.length > 0) {
+    warnings.push(`${errors.length} stdin query(ies) failed; see errors.`);
+    return { results, errors };
+  }
+  return { results };
 }
 
 function addStaleWarning(engine: SyncEngine, warnings: string[]): void {
@@ -244,9 +367,11 @@ export async function runItem(
     const c = await engine.ensureEndpoint(mode, lang, "crafts");
     sources.push(b.source, c.source);
   }
+  let traderNames: Map<string, string> | null = null;
   if (withTasks) {
     const t = await engine.ensureEndpoint(mode, lang, "tasks");
     sources.push(t.source);
+    traderNames = await loadEntityNameMap(engine, mode, lang, "trader", "traders", sources, warnings);
   }
 
   const buildOne = async (q: string, explicitId?: string) => {
@@ -288,7 +413,7 @@ export async function runItem(
         .listEntities(mode, lang, "task", 2000)
         .map((e) => parseJson<TarkovTask>(e.json))
         .filter((t) => JSON.stringify(t.objectives ?? []).includes(item.id))
-        .map((t) => ({ id: t.id, name: t.name, trader: t.trader.name }));
+        .map((t) => ({ id: t.id, name: t.name, trader: traderNames?.get(t.trader.id) ?? t.trader.name }));
       out.tasks = tasks;
     }
     if (withMods) {
@@ -298,19 +423,16 @@ export async function runItem(
   };
 
   if (useStdin) {
-    const lines = await readStdinLines(ctx);
-    const results = [];
-    for (const line of lines) {
-      results.push(await buildOne(line));
-    }
+    const batch = await runBatchStdin(ctx, warnings, (line) => buildOne(line));
     return {
       kind: "item",
       mode,
       lang,
       query: "stdin",
-      data: results,
+      data: batch.results,
       sources,
       warnings: warnings.length > 0 ? warnings : undefined,
+      errors: batch.errors,
     };
   }
 
@@ -355,17 +477,61 @@ export async function runTask(
     const traderFilter = getStringFlag(parsed.flags, "trader")?.toLowerCase();
     const mapFilter = getStringFlag(parsed.flags, "map")?.toLowerCase();
     const searchFilter = getStringFlag(parsed.flags, "search")?.toLowerCase();
+    const sortRaw = (getStringFlag(parsed.flags, "sort") ?? "name").toLowerCase();
+    if (sortRaw !== "name" && sortRaw !== "level" && sortRaw !== "xp") {
+      throw new AppError("USAGE", `Invalid --sort "${sortRaw}". Expected name, level, or xp.`, {
+        nextCommand: "tarkov task --help",
+      });
+    }
+    const sortBy: "name" | "level" | "xp" = sortRaw;
     const limit = getNumberFlag(parsed.flags, "limit") ?? 50;
 
-    const tasks = engine.store
+    const refs = await loadTaskRefMaps(engine, mode, lang, sources, warnings, {
+      traders: true,
+      maps: true,
+    });
+
+    const matched = engine.store
       .listEntities(mode, lang, "task", 2000)
-      .map((e) => parseJson<TarkovTask>(e.json))
+      .map((e) => hydrateTask(parseJson<TarkovTask>(e.json), refs))
       .filter((t) => {
-        if (traderFilter && !t.trader.name.toLowerCase().includes(traderFilter)) return false;
-        if (mapFilter && !(t.map?.name.toLowerCase().includes(mapFilter))) return false;
+        if (
+          traderFilter &&
+          !t.trader.name.toLowerCase().includes(traderFilter) &&
+          !t.trader.id.toLowerCase().includes(traderFilter)
+        ) {
+          return false;
+        }
+        if (
+          mapFilter &&
+          !(t.map?.name.toLowerCase().includes(mapFilter) || t.map?.id.toLowerCase().includes(mapFilter))
+        ) {
+          return false;
+        }
         if (searchFilter && !t.name.toLowerCase().includes(searchFilter)) return false;
         return true;
-      })
+      });
+
+    matched.sort((a, b) => {
+      switch (sortBy) {
+        case "name":
+          return a.name.localeCompare(b.name);
+        case "level":
+          return (b.minPlayerLevel ?? 0) - (a.minPlayerLevel ?? 0) || a.name.localeCompare(b.name);
+        case "xp":
+          return (b.experience ?? 0) - (a.experience ?? 0) || a.name.localeCompare(b.name);
+        default: {
+          const _exhaustive: never = sortBy;
+          return _exhaustive;
+        }
+      }
+    });
+
+    if (matched.length > limit) {
+      warnings.push(`Showing ${limit} of ${matched.length} matching tasks; pass --limit ${matched.length} to see all.`);
+    }
+
+    const tasks = matched
       .slice(0, limit)
       .map((t) => ({
         id: t.id,
@@ -374,6 +540,7 @@ export async function runTask(
         map: t.map?.name ?? null,
         minPlayerLevel: t.minPlayerLevel,
         kappaRequired: t.kappaRequired,
+        experience: t.experience ?? null,
       }));
 
     return {
@@ -398,31 +565,16 @@ export async function runTask(
   const withChain = getBoolFlag(parsed.flags, "with-chain");
   const useStdin = getBoolFlag(parsed.flags, "stdin");
 
-  let tradersEnsured = engine.store.listEntities(mode, lang, "trader", 1).length > 0;
-  const resolveTraderName = async (traderId: string, fallback: string): Promise<string> => {
-    if (!traderId) return fallback;
-    if (!tradersEnsured && !engine.offline) {
-      tradersEnsured = true;
-      try {
-        const tEns = await engine.ensureEndpoint(mode, lang, "traders");
-        sources.push(tEns.source);
-        warnings.push(...tEns.warnings);
-      } catch (err) {
-        warnings.push(`Could not load trader names: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-    const traderEnt = engine.store.getEntityById(mode, lang, "trader", traderId);
-    return traderEnt?.name ?? fallback;
-  };
+  const refs = await loadTaskRefMaps(engine, mode, lang, sources, warnings, {
+    traders: true,
+    maps: true,
+    tasks: true,
+  });
 
   const buildOne = async (q: string, explicitId?: string) => {
     const ent = resolveEntity(engine, mode, lang, "task", q, "task get", explicitId);
-    const rawTask = parseJson<TarkovTask>(ent.json);
-    const traderName = await resolveTraderName(rawTask.trader.id, rawTask.trader.name);
-    const task: TarkovTask = {
-      ...rawTask,
-      trader: { ...rawTask.trader, name: traderName },
-    };
+    const task = hydrateTask(parseJson<TarkovTask>(ent.json), refs);
+    const traderName = task.trader.name;
     const out: Record<string, unknown> = { task, traderName };
 
     if (withChain) {
@@ -461,12 +613,17 @@ export async function runTask(
   };
 
   if (useStdin) {
-    const lines = await readStdinLines(ctx);
-    const results = [];
-    for (const line of lines) {
-      results.push(await buildOne(line));
-    }
-    return { kind: "task", mode, lang, query: "stdin", data: results, sources, warnings };
+    const batch = await runBatchStdin(ctx, warnings, (line) => buildOne(line));
+    return {
+      kind: "task",
+      mode,
+      lang,
+      query: "stdin",
+      data: batch.results,
+      sources,
+      warnings,
+      errors: batch.errors,
+    };
   }
 
   const explicitId = getStringFlag(parsed.flags, "id");
@@ -506,6 +663,8 @@ export async function runKey(
   }
   addStaleWarning(engine, warnings);
 
+  const traderNames = await loadEntityNameMap(engine, mode, lang, "trader", "traders", sources, warnings);
+
   const buildOne = async (q: string, explicitId?: string) => {
     const ent = resolveEntity(engine, mode, lang, "item", q, "key get", explicitId);
     const key = parseJson<TarkovItem>(ent.json);
@@ -525,7 +684,7 @@ export async function runKey(
       .listEntities(mode, lang, "task", 2000)
       .map((e) => parseJson<TarkovTask>(e.json))
       .filter((t) => (t.neededKeys ?? []).some((nk) => nk.keys.some((k) => k.id === key.id)))
-      .map((t) => ({ id: t.id, name: t.name, trader: t.trader.name }));
+      .map((t) => ({ id: t.id, name: t.name, trader: traderNames.get(t.trader.id) ?? t.trader.name }));
 
     let wikiNotes: unknown = null;
     let wikiInfobox: Record<string, unknown> | null = null;
@@ -546,10 +705,17 @@ export async function runKey(
   };
 
   if (getBoolFlag(parsed.flags, "stdin")) {
-    const lines = await readStdinLines(ctx);
-    const results = [];
-    for (const line of lines) results.push(await buildOne(line));
-    return { kind: "key", mode, lang, query: "stdin", data: results, sources, warnings: warnings.length ? warnings : undefined };
+    const batch = await runBatchStdin(ctx, warnings, (line) => buildOne(line));
+    return {
+      kind: "key",
+      mode,
+      lang,
+      query: "stdin",
+      data: batch.results,
+      sources,
+      warnings: warnings.length ? warnings : undefined,
+      errors: batch.errors,
+    };
   }
 
   const explicitId = getStringFlag(parsed.flags, "id");
@@ -902,10 +1068,17 @@ export async function runPrice(
   };
 
   if (getBoolFlag(parsed.flags, "stdin")) {
-    const lines = await readStdinLines(ctx);
-    const results = [];
-    for (const line of lines) results.push(await buildOne(line));
-    return { kind: "item", mode, lang, query: "stdin", data: results, sources, warnings: warnings.length ? warnings : undefined };
+    const batch = await runBatchStdin(ctx, warnings, (line) => buildOne(line));
+    return {
+      kind: "item",
+      mode,
+      lang,
+      query: "stdin",
+      data: batch.results,
+      sources,
+      warnings: warnings.length ? warnings : undefined,
+      errors: batch.errors,
+    };
   }
 
   const explicitId = getStringFlag(parsed.flags, "id");
