@@ -140,6 +140,20 @@ export function loadConfig(): UserConfig | null {
   return parseUserConfig(parsed);
 }
 
+export interface ResolvedConfig {
+  config: UserConfig;
+  path: string;
+  source: "file" | "default";
+}
+
+export function resolveConfig(): ResolvedConfig {
+  const path = getConfigPath();
+  const existing = loadConfig();
+  return existing
+    ? { config: existing, path, source: "file" }
+    : { config: defaultUserConfig(), path, source: "default" };
+}
+
 export function saveConfig(config: UserConfig): string {
   const validated = parseUserConfig(config);
   const path = getConfigPath();

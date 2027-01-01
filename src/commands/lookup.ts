@@ -1,3 +1,4 @@
+import { text } from "node:stream/consumers";
 import { getBoolFlag, getNumberFlag, getStringFlag, type ParsedArgv } from "../cli/args.ts";
 import { normalizeName } from "../domain/normalize.ts";
 import {
@@ -32,7 +33,7 @@ const KAPPA_CAVEAT =
   "Note: tarkov.dev kappaRequired/lightkeeperRequired flags can be incomplete; verify against Fandom wiki with --with-guide.";
 
 async function readStdinLines(ctx: CommandContext): Promise<string[]> {
-  const raw = ctx.stdinText !== undefined ? ctx.stdinText : await Bun.stdin.text();
+  const raw = ctx.stdinText !== undefined ? ctx.stdinText : await text(process.stdin);
   return raw
     .split(/\r?\n/)
     .map((line) => line.trim())

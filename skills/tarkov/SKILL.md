@@ -7,19 +7,13 @@ description: Query Escape from Tarkov items, tasks, keys, maps, bosses, traders,
 
 Use the local `tarkov` CLI for Escape from Tarkov data backed by `json.tarkov.dev` and the Fandom wiki.
 
-If `tarkov` is missing from `PATH`, Bun `>= 1.2.0` is required at runtime. Install it with one command:
+Resolve the CLI in this order:
 
-```bash
-bun install -g github:Fancazista/tarkov-cli
-# or: pnpm add -g github:Fancazista/tarkov-cli
-# or: npm install -g github:Fancazista/tarkov-cli
-```
+1. `tarkov` if on `PATH`
+2. `bunx tarkov-cli` if `bunx` is installed
+3. `npx -y tarkov-cli` if `npx` is installed
 
-If any command exits `2` with `CONFIG_MISSING`, initialize non-interactively:
-
-```bash
-tarkov setup --lang en --mode regular
-```
+Requires Node `>= 24` or Bun `>= 1.5`. No manual global install or setup is required; commands default to `en` and `regular` automatically.
 
 ## Commands
 

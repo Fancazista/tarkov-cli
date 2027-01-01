@@ -35,3 +35,16 @@ jobs:
 
       - name: Run tests
         run: bun test
+
+      - name: Build CLI bundle
+        run: bun run build
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Smoke test Node 24 bundle
+        run: |
+          node dist/tarkov.js --version
+          TARKOV_CLI_CONFIG=/tmp/tarkov-smoke-none.json TARKOV_CLI_CACHE_DIR=/tmp/tarkov-smoke-cache node dist/tarkov.js cache status --format json

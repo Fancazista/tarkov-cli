@@ -2,7 +2,8 @@
 
 ## Prerequisites
 
-- Bun `1.2.0` or newer. Development runs on Bun `1.5.0`.
+- Bun `1.5.0` (dev, build, and tests).
+- Node `24+` (runtime smoke checks).
 - Git.
 
 ## Local setup
@@ -13,10 +14,10 @@
 bun install
 ```
 
-2. Run type checking and the test suite.
+2. Run type checking, tests, and build.
 
 ```bash
-bun run typecheck && bun test
+bun run typecheck && bun test && bun run build
 ```
 
 3. Run the CLI against an isolated temporary config and cache directory when testing live requests.
@@ -31,7 +32,7 @@ Check `AGENTS.md` before changing `src/sources/tarkov-dev/`, `src/sources/fandom
 
 ## Code conventions
 
-- Keep zero runtime dependencies. Use Bun built-ins such as `bun:sqlite` and `Bun.CryptoHasher`.
+- Keep zero runtime dependencies. Use Node built-ins (`node:sqlite`, `node:crypto`, `node:stream/consumers`) so `dist/tarkov.js` runs on both Node `>=24.0.0` and Bun `>=1.5.0`.
 - Keep imports at the top of each module.
 - Parse untrusted JSON, wikitext, CLI flags, and config files at module boundaries.
 - Use exhaustive `never` checks in `switch` statements over discriminated unions.
@@ -45,8 +46,15 @@ Check `AGENTS.md` before changing `src/sources/tarkov-dev/`, `src/sources/fandom
 1. Branch from `main`.
 2. Make one focused change per commit.
 3. Add or update tests in `test/` for behavior changes.
-4. Run `bun run typecheck && bun test` and confirm exit code `0`.
+4. Run `bun run typecheck && bun test && bun run build` and confirm exit code `0`.
 5. Summarize what changed, how you verified it, and any unverified behavior.
+
+## Releasing
+
+1. Run `bun run version:bump <x.y.z>` to sync `package.json` and all 6 plugin/marketplace manifests.
+2. Commit the changes, tag `v<x.y.z>`, and push the tag to trigger `.github/workflows/release.yml` (OIDC Trusted Publishing, no `NPM_TOKEN`).
+
+One-time bootstrap: the initial `tarkov-cli` publish must be run locally once (`npm publish --access public`) before enabling Trusted Publishers (`Fancazista/tarkov-cli`, `release.yml`) on npmjs.com.
 
 ## License for contributions
 

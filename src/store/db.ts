@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import {
@@ -325,35 +325,47 @@ function mapWikiPageRow(row: RawWikiPageRow): WikiPage {
   };
 }
 
+function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec("BEGIN");
+  try {
+    const result = fn();
+    db.exec("COMMIT");
+    return result;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
 export function openStore(dbPath: string): TarkovStore {
   if (dbPath !== ":memory:") {
     mkdirSync(dirname(dbPath), { recursive: true });
   }
-  const db = new Database(dbPath, { create: true });
+  const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA_SQL);
 
   const countTable = (table: string): number => {
-    const row = db.query(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number } | null;
+    const row = (db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() ?? null) as { c: number } | null;
     return row?.c ?? 0;
   };
 
   return {
     getMeta(key: string): string | null {
-      const row = db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | null;
+      const row = (db.prepare("SELECT value FROM meta WHERE key = ?").get(key) ?? null) as { value: string } | null;
       return row?.value ?? null;
     },
 
     setMeta(key: string, value: string): void {
-      db.query(
+      db.prepare(
         "INSERT INTO meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
       ).run(key, value, new Date().toISOString());
     },
 
     getResource(mode: GameMode, lang: TarkovLang, endpoint: string): ResourceRecord | null {
-      const row = db
-        .query("SELECT * FROM resources WHERE mode = ? AND lang = ? AND endpoint = ?")
-        .get(mode, lang, endpoint) as {
+      const row = (db
+        .prepare("SELECT * FROM resources WHERE mode = ? AND lang = ? AND endpoint = ?")
+        .get(mode, lang, endpoint) ?? null) as {
         mode: GameMode;
         lang: TarkovLang;
         endpoint: string;
@@ -382,7 +394,7 @@ export function openStore(dbPath: string): TarkovStore {
     },
 
     setResource(record: ResourceRecord): void {
-      db.query(
+      db.prepare(
         `INSERT INTO resources (mode, lang, endpoint, tier, etag, last_modified, body_hash, fetched_at, expires_at, game_version)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(mode, lang, endpoint) DO UPDATE SET
@@ -413,15 +425,15 @@ export function openStore(dbPath: string): TarkovStore {
       kind: EntityKind,
       rows: Array<Omit<StoredEntity, "mode" | "lang" | "kind">>,
     ): number {
-      const tx = db.transaction(() => {
-        db.query("DELETE FROM entities WHERE mode = ? AND lang = ? AND kind = ?").run(mode, lang, kind);
-        db.query("DELETE FROM entities_fts WHERE mode = ? AND lang = ? AND kind = ?").run(mode, lang, kind);
+      return withTransaction(db, () => {
+        db.prepare("DELETE FROM entities WHERE mode = ? AND lang = ? AND kind = ?").run(mode, lang, kind);
+        db.prepare("DELETE FROM entities_fts WHERE mode = ? AND lang = ? AND kind = ?").run(mode, lang, kind);
 
-        const insertEntity = db.query(
+        const insertEntity = db.prepare(
           `INSERT INTO entities (mode, lang, kind, id, normalized_name, name, short_name, wiki_title, json)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         );
-        const insertFts = db.query(
+        const insertFts = db.prepare(
           `INSERT INTO entities_fts (name, short_name, normalized_name, kind, id, mode, lang)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
         );
@@ -450,20 +462,19 @@ export function openStore(dbPath: string): TarkovStore {
         }
         return rows.length;
       });
-      return tx();
     },
 
     getEntityById(mode: GameMode, lang: TarkovLang, kind: EntityKind, id: string): StoredEntity | null {
-      const row = db
-        .query("SELECT * FROM entities WHERE mode = ? AND lang = ? AND kind = ? AND id = ?")
-        .get(mode, lang, kind, id) as RawEntityRow | null;
+      const row = (db
+        .prepare("SELECT * FROM entities WHERE mode = ? AND lang = ? AND kind = ? AND id = ?")
+        .get(mode, lang, kind, id) ?? null) as RawEntityRow | null;
       return row ? mapEntityRow(row) : null;
     },
 
     listEntities(mode: GameMode, lang: TarkovLang, kind: EntityKind, limit = 100): StoredEntity[] {
       const rows = db
-        .query("SELECT * FROM entities WHERE mode = ? AND lang = ? AND kind = ? ORDER BY name ASC LIMIT ?")
-        .all(mode, lang, kind, limit) as RawEntityRow[];
+        .prepare("SELECT * FROM entities WHERE mode = ? AND lang = ? AND kind = ? ORDER BY name ASC LIMIT ?")
+        .all(mode, lang, kind, limit) as unknown as RawEntityRow[];
       return rows.map(mapEntityRow);
     },
 
@@ -480,31 +491,31 @@ export function openStore(dbPath: string): TarkovStore {
       const limit = options?.limit ?? 20;
       if (options?.kind) {
         const rows = db
-          .query(
+          .prepare(
             `SELECT e.* FROM entities_fts f
              JOIN entities e ON e.mode = f.mode AND e.lang = f.lang AND e.kind = f.kind AND e.id = f.id
              WHERE entities_fts MATCH ? AND f.mode = ? AND f.lang = ? AND f.kind = ?
              ORDER BY bm25(entities_fts)
              LIMIT ?`,
           )
-          .all(ftsQuery, mode, lang, options.kind, limit) as RawEntityRow[];
+          .all(ftsQuery, mode, lang, options.kind, limit) as unknown as RawEntityRow[];
         return rows.map(mapEntityRow);
       }
       const rows = db
-        .query(
+        .prepare(
           `SELECT e.* FROM entities_fts f
            JOIN entities e ON e.mode = f.mode AND e.lang = f.lang AND e.kind = f.kind AND e.id = f.id
            WHERE entities_fts MATCH ? AND f.mode = ? AND f.lang = ?
            ORDER BY bm25(entities_fts)
            LIMIT ?`,
         )
-        .all(ftsQuery, mode, lang, limit) as RawEntityRow[];
+        .all(ftsQuery, mode, lang, limit) as unknown as RawEntityRow[];
       return rows.map(mapEntityRow);
     },
 
     upsertPrices(rows: PriceRow[]): number {
-      const tx = db.transaction(() => {
-        const stmt = db.query(
+      return withTransaction(db, () => {
+        const stmt = db.prepare(
           `INSERT INTO item_prices (mode, item_id, currency, data_json, fetched_at)
            VALUES (?, ?, ?, ?, ?)
            ON CONFLICT(mode, item_id, currency) DO UPDATE SET
@@ -516,13 +527,12 @@ export function openStore(dbPath: string): TarkovStore {
         }
         return rows.length;
       });
-      return tx();
     },
 
     getPrices(mode: GameMode, itemId: string): PriceRow[] {
       const rows = db
-        .query("SELECT mode, item_id, currency, data_json, fetched_at FROM item_prices WHERE mode = ? AND item_id = ?")
-        .all(mode, itemId) as Array<{
+        .prepare("SELECT mode, item_id, currency, data_json, fetched_at FROM item_prices WHERE mode = ? AND item_id = ?")
+        .all(mode, itemId) as unknown as Array<{
         mode: GameMode;
         item_id: string;
         currency: string;
@@ -539,7 +549,7 @@ export function openStore(dbPath: string): TarkovStore {
     },
 
     upsertPriceHistory(record: PriceHistoryRecord): void {
-      db.query(
+      db.prepare(
         `INSERT INTO price_history (mode, item_id, fetched_at, etag, points_json)
          VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(mode, item_id) DO UPDATE SET
@@ -550,9 +560,9 @@ export function openStore(dbPath: string): TarkovStore {
     },
 
     getPriceHistory(mode: GameMode, itemId: string): PriceHistoryRecord | null {
-      const row = db
-        .query("SELECT mode, item_id, fetched_at, etag, points_json FROM price_history WHERE mode = ? AND item_id = ?")
-        .get(mode, itemId) as {
+      const row = (db
+        .prepare("SELECT mode, item_id, fetched_at, etag, points_json FROM price_history WHERE mode = ? AND item_id = ?")
+        .get(mode, itemId) ?? null) as {
         mode: GameMode;
         item_id: string;
         fetched_at: string;
@@ -570,12 +580,12 @@ export function openStore(dbPath: string): TarkovStore {
     },
 
     upsertWikiPage(page: WikiPage): void {
-      const tx = db.transaction(() => {
+      withTransaction(db, () => {
         const categoriesJson = JSON.stringify(page.categories);
         const infoboxJson = page.infobox ? JSON.stringify(page.infobox) : null;
         const sectionsJson = page.sections ? JSON.stringify(page.sections) : null;
 
-        db.query(
+        db.prepare(
           `INSERT INTO wiki_pages (lang, title, pageid, revid, timestamp, content_model, categories_json, infobox_json, sections_json, wikitext, missing, fetched_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(lang, title) DO UPDATE SET
@@ -604,9 +614,9 @@ export function openStore(dbPath: string): TarkovStore {
           page.fetchedAt,
         );
 
-        db.query("DELETE FROM wiki_pages_fts WHERE lang = ? AND title = ?").run(page.lang, page.title);
+        db.prepare("DELETE FROM wiki_pages_fts WHERE lang = ? AND title = ?").run(page.lang, page.title);
         if (!page.missing) {
-          db.query("INSERT INTO wiki_pages_fts (title, categories_json, wikitext, lang) VALUES (?, ?, ?, ?)").run(
+          db.prepare("INSERT INTO wiki_pages_fts (title, categories_json, wikitext, lang) VALUES (?, ?, ?, ?)").run(
             page.title,
             categoriesJson,
             page.wikitext ?? "",
@@ -614,13 +624,12 @@ export function openStore(dbPath: string): TarkovStore {
           );
         }
       });
-      tx();
     },
 
     getWikiPage(lang: FandomWikiLang, title: string): WikiPage | null {
-      const row = db
-        .query("SELECT * FROM wiki_pages WHERE lang = ? AND title = ?")
-        .get(lang, title) as RawWikiPageRow | null;
+      const row = (db
+        .prepare("SELECT * FROM wiki_pages WHERE lang = ? AND title = ?")
+        .get(lang, title) ?? null) as RawWikiPageRow | null;
       return row ? mapWikiPageRow(row) : null;
     },
 
@@ -630,19 +639,19 @@ export function openStore(dbPath: string): TarkovStore {
         return [];
       }
       const rows = db
-        .query(
+        .prepare(
           `SELECT w.* FROM wiki_pages_fts f
            JOIN wiki_pages w ON w.lang = f.lang AND w.title = f.title
            WHERE wiki_pages_fts MATCH ? AND f.lang = ? AND w.missing = 0
            ORDER BY bm25(wiki_pages_fts)
            LIMIT ?`,
         )
-        .all(ftsQuery, lang, limit) as RawWikiPageRow[];
+        .all(ftsQuery, lang, limit) as unknown as RawWikiPageRow[];
       return rows.map(mapWikiPageRow);
     },
 
     upsertWikiLink(entry: WikiLinkEntry): void {
-      db.query(
+      db.prepare(
         `INSERT INTO wiki_link_map (bsg_id, lang, title, source, missing, resolved_at)
          VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(bsg_id) DO UPDATE SET
@@ -655,7 +664,7 @@ export function openStore(dbPath: string): TarkovStore {
     },
 
     getWikiLink(bsgId: string): WikiLinkEntry | null {
-      const row = db.query("SELECT * FROM wiki_link_map WHERE bsg_id = ?").get(bsgId) as {
+      const row = (db.prepare("SELECT * FROM wiki_link_map WHERE bsg_id = ?").get(bsgId) ?? null) as {
         bsg_id: string;
         lang: FandomWikiLang;
         title: string | null;
@@ -675,9 +684,9 @@ export function openStore(dbPath: string): TarkovStore {
     },
 
     replaceMapPins(lang: FandomWikiLang, mapTitle: string, pins: MapPin[]): number {
-      const tx = db.transaction(() => {
-        db.query("DELETE FROM map_pins WHERE lang = ? AND map_title = ?").run(lang, mapTitle);
-        const stmt = db.query(
+      return withTransaction(db, () => {
+        db.prepare("DELETE FROM map_pins WHERE lang = ? AND map_title = ?").run(lang, mapTitle);
+        const stmt = db.prepare(
           `INSERT INTO map_pins (lang, map_title, marker_id, category, title, x, y, description, link_url)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         );
@@ -696,21 +705,20 @@ export function openStore(dbPath: string): TarkovStore {
         }
         return pins.length;
       });
-      return tx();
     },
 
     getMapPins(lang: FandomWikiLang, mapTitle: string, category?: string): MapPin[] {
       const rows = (
         category
           ? db
-              .query(
+              .prepare(
                 "SELECT * FROM map_pins WHERE lang = ? AND map_title = ? AND category = ? ORDER BY title ASC",
               )
               .all(lang, mapTitle, category)
           : db
-              .query("SELECT * FROM map_pins WHERE lang = ? AND map_title = ? ORDER BY category ASC, title ASC")
+              .prepare("SELECT * FROM map_pins WHERE lang = ? AND map_title = ? ORDER BY category ASC, title ASC")
               .all(lang, mapTitle)
-      ) as Array<{
+      ) as unknown as Array<{
         lang: FandomWikiLang;
         map_title: string;
         marker_id: string;
@@ -736,7 +744,7 @@ export function openStore(dbPath: string): TarkovStore {
     },
 
     getCheckpoint(jobId: string): SyncCheckpoint | null {
-      const row = db.query("SELECT * FROM sync_checkpoints WHERE job_id = ?").get(jobId) as {
+      const row = (db.prepare("SELECT * FROM sync_checkpoints WHERE job_id = ?").get(jobId) ?? null) as {
         job_id: string;
         phase: string;
         cursor: string | null;
@@ -758,7 +766,7 @@ export function openStore(dbPath: string): TarkovStore {
     },
 
     setCheckpoint(checkpoint: SyncCheckpoint): void {
-      db.query(
+      db.prepare(
         `INSERT INTO sync_checkpoints (job_id, phase, cursor, done_count, total_estimate, updated_at, last_error)
          VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(job_id) DO UPDATE SET
@@ -780,15 +788,15 @@ export function openStore(dbPath: string): TarkovStore {
     },
 
     clearCheckpoint(jobId: string): void {
-      db.query("DELETE FROM sync_checkpoints WHERE job_id = ?").run(jobId);
+      db.prepare("DELETE FROM sync_checkpoints WHERE job_id = ?").run(jobId);
     },
 
     acquireLock(name: string, ttlMs = 300_000): boolean {
       const now = Date.now();
-      const tx = db.transaction(() => {
-        const existing = db
-          .query("SELECT pid, acquired_at FROM locks WHERE name = ?")
-          .get(name) as { pid: number; acquired_at: number } | null;
+      return withTransaction(db, () => {
+        const existing = (db
+          .prepare("SELECT pid, acquired_at FROM locks WHERE name = ?")
+          .get(name) ?? null) as { pid: number; acquired_at: number } | null;
 
         if (existing) {
           const expired = now - existing.acquired_at > ttlMs;
@@ -796,17 +804,16 @@ export function openStore(dbPath: string): TarkovStore {
           if (!expired && alive) {
             return false;
           }
-          db.query("DELETE FROM locks WHERE name = ?").run(name);
+          db.prepare("DELETE FROM locks WHERE name = ?").run(name);
         }
 
-        db.query("INSERT INTO locks (name, pid, acquired_at) VALUES (?, ?, ?)").run(name, process.pid, now);
+        db.prepare("INSERT INTO locks (name, pid, acquired_at) VALUES (?, ?, ?)").run(name, process.pid, now);
         return true;
       });
-      return tx();
     },
 
     releaseLock(name: string): void {
-      db.query("DELETE FROM locks WHERE name = ? AND pid = ?").run(name, process.pid);
+      db.prepare("DELETE FROM locks WHERE name = ? AND pid = ?").run(name, process.pid);
     },
 
     getCacheStats(): CacheStats {
@@ -823,7 +830,7 @@ export function openStore(dbPath: string): TarkovStore {
     },
 
     clearScope(scope?: ClearScopeOptions): void {
-      const tx = db.transaction(() => {
+      withTransaction(db, () => {
         if (!scope || (!scope.mode && !scope.lang && !scope.kind && !scope.wikiLang)) {
           db.exec(`
             DELETE FROM resources;
@@ -856,8 +863,8 @@ export function openStore(dbPath: string): TarkovStore {
             params.push(scope.kind);
           }
           const where = clauses.join(" AND ");
-          db.query(`DELETE FROM entities WHERE ${where}`).run(...params);
-          db.query(`DELETE FROM entities_fts WHERE ${where}`).run(...params);
+          db.prepare(`DELETE FROM entities WHERE ${where}`).run(...params);
+          db.prepare(`DELETE FROM entities_fts WHERE ${where}`).run(...params);
 
           if (!scope.kind) {
             const resClauses: string[] = [];
@@ -871,31 +878,30 @@ export function openStore(dbPath: string): TarkovStore {
               resParams.push(scope.lang);
             }
             if (resClauses.length > 0) {
-              db.query(`DELETE FROM resources WHERE ${resClauses.join(" AND ")}`).run(...resParams);
+              db.prepare(`DELETE FROM resources WHERE ${resClauses.join(" AND ")}`).run(...resParams);
             }
           }
 
           if (scope.mode && !scope.lang && !scope.kind) {
-            db.query("DELETE FROM item_prices WHERE mode = ?").run(scope.mode);
-            db.query("DELETE FROM price_history WHERE mode = ?").run(scope.mode);
+            db.prepare("DELETE FROM item_prices WHERE mode = ?").run(scope.mode);
+            db.prepare("DELETE FROM price_history WHERE mode = ?").run(scope.mode);
           }
         }
 
         if (scope.wikiLang) {
-          db.query("DELETE FROM wiki_pages WHERE lang = ?").run(scope.wikiLang);
-          db.query("DELETE FROM wiki_pages_fts WHERE lang = ?").run(scope.wikiLang);
-          db.query("DELETE FROM map_pins WHERE lang = ?").run(scope.wikiLang);
-          db.query("DELETE FROM wiki_link_map WHERE lang = ?").run(scope.wikiLang);
+          db.prepare("DELETE FROM wiki_pages WHERE lang = ?").run(scope.wikiLang);
+          db.prepare("DELETE FROM wiki_pages_fts WHERE lang = ?").run(scope.wikiLang);
+          db.prepare("DELETE FROM map_pins WHERE lang = ?").run(scope.wikiLang);
+          db.prepare("DELETE FROM wiki_link_map WHERE lang = ?").run(scope.wikiLang);
         }
       });
-      tx();
     },
 
     prune(nowIso = new Date().toISOString()): { resourcesDeleted: number } {
       const result = db
-        .query("DELETE FROM resources WHERE expires_at IS NOT NULL AND expires_at < ?")
+        .prepare("DELETE FROM resources WHERE expires_at IS NOT NULL AND expires_at < ?")
         .run(nowIso);
-      return { resourcesDeleted: result.changes };
+      return { resourcesDeleted: Number(result.changes) };
     },
 
     close(): void {

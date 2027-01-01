@@ -74,15 +74,16 @@ describe("CLI end-to-end", () => {
     expect(itemHelp.stdout).toContain("item get");
   });
 
-  test("missing config on non-TTY exits 2 with CONFIG_MISSING and recovery command", () => {
+  test("missing config on non-TTY succeeds with default mode/lang without creating config.json", () => {
     const res = runSpawn(["cache", "status"], {
       TARKOV_CLI_CONFIG: tmp.configPath,
       TARKOV_CLI_CACHE_DIR: tmp.cacheDir,
     });
-    expect(res.exitCode).toBe(2);
-    const parsed = JSON.parse(res.stderr) as { error: { code: string; nextCommand: string } };
-    expect(parsed.error.code).toBe("CONFIG_MISSING");
-    expect(parsed.error.nextCommand).toContain("tarkov setup");
+    expect(res.exitCode).toBe(0);
+    const parsed = JSON.parse(res.stdout) as { mode: string; lang: string };
+    expect(parsed.mode).toBe("regular");
+    expect(parsed.lang).toBe("en");
+    expect(existsSync(tmp.configPath)).toBe(false);
   });
 
   test("setup --dry-run does not write files; real setup + --install-skill is idempotent", () => {

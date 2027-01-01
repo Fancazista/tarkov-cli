@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   AppError,
   asETag,
@@ -6,6 +7,7 @@ import {
   type GameMode,
   type TarkovLang,
 } from "../../domain/types.ts";
+import { DEFAULT_USER_AGENT } from "../../version.ts";
 
 export const TARKOV_ENDPOINTS = [
   "items",
@@ -61,7 +63,6 @@ export interface TarkovDevClientOptions {
 }
 
 const DEFAULT_BASE_URL = "https://json.tarkov.dev";
-const DEFAULT_USER_AGENT = "tarkov-cli/0.1.0 (+https://github.com/tarkov-cli)";
 const RETRYABLE_STATUSES = new Set([429, 502, 503, 504]);
 
 class TokenBucket {
@@ -120,9 +121,7 @@ function parseETagHeader(raw: string | null): ETag | null {
 }
 
 function hashBody(text: string): string {
-  const hasher = new Bun.CryptoHasher("sha256");
-  hasher.update(text);
-  return hasher.digest("hex");
+  return createHash("sha256").update(text).digest("hex");
 }
 
 function defaultSleep(ms: number): Promise<void> {

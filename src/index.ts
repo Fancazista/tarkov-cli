@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 import { runCli } from "./commands/index.ts";
 
 const res = await runCli(process.argv.slice(2));

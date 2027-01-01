@@ -7,6 +7,7 @@ import {
   type WikiPage,
   type WikiTitle,
 } from "../../domain/types.ts";
+import { DEFAULT_USER_AGENT } from "../../version.ts";
 import {
   parseGameVersion,
   parseInteractiveMapJson,
@@ -14,7 +15,7 @@ import {
   parseWikiPagesResponse,
 } from "./parsers.ts";
 
-export const DEFAULT_FANDOM_USER_AGENT = "tarkov-cli/0.1.0 (+https://github.com/tarkov-cli)";
+export const DEFAULT_FANDOM_USER_AGENT = DEFAULT_USER_AGENT;
 export const FANDOM_TITLES_BATCH_SIZE = 50;
 
 const RETRYABLE_HTTP_STATUSES = new Set([429, 502, 503, 504]);

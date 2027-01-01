@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import embeddedSkill from "../../skills/tarkov/SKILL.md" with { type: "text" };
 import { getBoolFlag, getStringFlag, type ParsedArgv } from "../cli/args.ts";
 import {
   defaultUserConfig,
@@ -22,10 +23,6 @@ export interface CommandContext {
   stdinText?: string;
 }
 
-function getSourceSkillPath(): string {
-  return join(import.meta.dir, "..", "..", "skills", "tarkov", "SKILL.md");
-}
-
 function installSkills(
   targetSpec: string,
   skillDir: string | undefined,
@@ -44,19 +41,16 @@ function installSkills(
     ? allTargets
     : allTargets.filter((t) => t.agent === targetSpec);
 
-  const srcPath = getSourceSkillPath();
-  const content = existsSync(srcPath) ? readFileSync(srcPath, "utf8") : "";
-
   return selected.map((t) => {
     const destFile = join(t.path, "SKILL.md");
     if (dryRun) {
       return { agent: t.agent, path: destFile, status: "planned" as const };
     }
-    if (existsSync(destFile) && readFileSync(destFile, "utf8") === content) {
+    if (existsSync(destFile) && readFileSync(destFile, "utf8") === embeddedSkill) {
       return { agent: t.agent, path: destFile, status: "already_installed" as const };
     }
     mkdirSync(t.path, { recursive: true });
-    writeFileSync(destFile, content, "utf8");
+    writeFileSync(destFile, embeddedSkill, "utf8");
     return { agent: t.agent, path: destFile, status: "installed" as const };
   });
 }
@@ -82,7 +76,7 @@ export async function runSetup(parsed: ParsedArgv, ctx: CommandContext): Promise
 
   if (!hasAnyFlag && !ctx.isTty) {
     throw new AppError(
-      "CONFIG_MISSING",
+      "USAGE",
       "No setup flags provided in non-interactive mode.",
       {
         hint: "Pass explicit flags for non-interactive setup.",

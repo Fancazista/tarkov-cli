@@ -7,9 +7,10 @@ import {
   type LookupResult,
 } from "../domain/types.ts";
 import type { SyncEngine, SyncPhase } from "../sync/engine.ts";
+import { CLI_VERSION } from "../version.ts";
 import type { CommandContext } from "./setup.ts";
 
-export const CLI_VERSION = "0.1.0";
+export { CLI_VERSION };
 
 const VALID_PHASES = new Set<SyncPhase>([
   "version",

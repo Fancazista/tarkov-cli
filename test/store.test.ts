@@ -6,7 +6,7 @@ import { normalizeName } from "../src/domain/normalize.ts";
 import { asWikiTitle } from "../src/domain/types.ts";
 import { openStore, type TarkovStore } from "../src/store/db.ts";
 
-describe("TarkovStore (bun:sqlite)", () => {
+describe("TarkovStore (node:sqlite)", () => {
   let tmpDir: string;
   let store: TarkovStore;
 

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AppError, asBsgId, asETag, asWikiTitle } from "../src/domain/types.ts";
+import { DEFAULT_USER_AGENT } from "../src/version.ts";
 import {
   TarkovDevClient,
   parseBartersPayload,
@@ -49,9 +50,7 @@ describe("TarkovDevClient", () => {
     expect(seenUrl).toBe("https://mock.tarkov.dev/regular/items");
     expect(seenHeaders!.get("If-None-Match")).toBe('"abc-123"');
     expect(seenHeaders!.get("If-Modified-Since")).toBe("Thu, 31 Dec 2026 00:00:00 GMT");
-    expect(seenHeaders!.get("User-Agent")).toBe(
-      "tarkov-cli/0.1.0 (+https://github.com/tarkov-cli)",
-    );
+    expect(seenHeaders!.get("User-Agent")).toBe(DEFAULT_USER_AGENT);
     expect(result).toEqual({
       status: "not_modified",
       etag: asETag('"abc-123"'),

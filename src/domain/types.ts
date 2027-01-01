@@ -1,3 +1,5 @@
+import { DEFAULT_USER_AGENT } from "../version.ts";
+
 declare const brandSymbol: unique symbol;
 
 type Brand<T, Name extends string> = T & { readonly [brandSymbol]: Name };
@@ -135,7 +137,6 @@ export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 export const ERROR_CODES = [
   "USAGE",
-  "CONFIG_MISSING",
   "NOT_FOUND",
   "AMBIGUOUS",
   "OFFLINE_MISS",
@@ -160,7 +161,6 @@ export function exitCodeForError(code: ErrorCode): number {
     case "SCHEMA_DRIFT":
       return EXIT_CODES.UPSTREAM;
     case "USAGE":
-    case "CONFIG_MISSING":
       return EXIT_CODES.USAGE;
     case "NOT_FOUND":
     case "OFFLINE_MISS":
@@ -274,7 +274,7 @@ export const DEFAULT_CONFIG: Omit<UserConfig, "cacheDir"> = {
   lang: "en",
   format: "md",
   offline: false,
-  userAgent: "tarkov-cli/0.1.0",
+  userAgent: DEFAULT_USER_AGENT,
 };
 
 interface BaseItemProperties {
