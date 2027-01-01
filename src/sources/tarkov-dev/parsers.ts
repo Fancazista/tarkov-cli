@@ -92,6 +92,7 @@ export interface TraderPriceOffer {
   currencyItem?: string;
   minTraderLevel?: number;
   taskUnlock?: string | null;
+  taskUnlockName?: string | null;
   restockAmount?: number;
   buyLimit?: number;
 }

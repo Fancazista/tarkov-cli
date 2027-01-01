@@ -505,7 +505,8 @@ describe("CLI end-to-end", () => {
       "MissingTaskXYZ\nDebut\n",
     );
     expect(partialBatchTsv.exitCode).toBe(0);
-    expect(partialBatchTsv.stdout).toContain("task\ttraderName");
+    expect(partialBatchTsv.stdout).toContain("id\tname\ttrader");
+    expect(partialBatchTsv.stdout).not.toContain('{"id":');
     expect(partialBatchTsv.stdout).not.toContain("MissingTaskXYZ");
     expect(partialBatchTsv.stderr).toContain("MissingTaskXYZ: [NOT_FOUND]");
 
@@ -714,5 +715,316 @@ describe("SyncEngine", () => {
     expect(cliHelp.stdout).toContain("tarkov-cli");
 
     store.close();
+  });
+
+  test("hydrates ref names, formats --stdin md/tsv without raw JSON, reports all-fail --stdin errors, and does not truncate piped >128KB JSON", () => {
+    const tmp = makeTempEnv();
+    try {
+      const env = { TARKOV_CLI_CONFIG: tmp.configPath, TARKOV_CLI_CACHE_DIR: tmp.cacheDir };
+    const PRAPOR_ID = "54cb50c76803fa8b248b4571";
+    const WOODS_ID = "5704e3c2d2720bac5b8b4567";
+    const STATION_ID = "5d484fda654e7600681d9315";
+    const STATION_REQ_ID = "5d3b396e33c48f02b81cd9f3";
+    const TASK2_ID = "5979eee086f774311955e614";
+    const BOSS_ID = "5d44064fa4b9361e4f6eb8b5";
+    const BARTER_ID = "5f0000000000000000000001";
+    const CRAFT_ID = "5f0000000000000000000002";
+
+    const store = openStore(join(tmp.cacheDir, "tarkov.sqlite"));
+    const nowIso = new Date().toISOString();
+    const futureIso = new Date(Date.now() + 3_600_000).toISOString();
+    for (const ep of ["items", "tasks", "maps", "traders", "hideout", "barters", "crafts"] as const) {
+      store.setResource({
+        mode: "regular",
+        lang: "en",
+        endpoint: ep,
+        tier: "static-patch",
+        etag: null,
+        lastModified: null,
+        bodyHash: null,
+        fetchedAt: nowIso,
+        expiresAt: futureIso,
+        gameVersion: null,
+      });
+    }
+    store.replaceEntitiesForKind("regular", "en", "trader", [
+      {
+        id: PRAPOR_ID,
+        normalizedName: "prapor",
+        name: "Prapor",
+        shortName: null,
+        wikiTitle: null,
+        json: JSON.stringify({ id: PRAPOR_ID, name: "Prapor", levels: [] }),
+      },
+    ]);
+    store.replaceEntitiesForKind("regular", "en", "item", [
+      {
+        id: LEDX_ID,
+        normalizedName: "ledx skin transilluminator",
+        name: "LEDX Skin Transilluminator",
+        shortName: "LEDX",
+        wikiTitle: null,
+        json: JSON.stringify({
+          id: LEDX_ID,
+          name: "LEDX Skin Transilluminator",
+          shortName: "LEDX",
+          buyFromTrader: [{ trader: PRAPOR_ID, price: 1000, priceRUB: 1000, currency: "RUB", taskUnlock: TASK_ID }],
+          buyFor: [{ vendor: { name: PRAPOR_ID }, price: 1000, currency: "RUB", priceRUB: 1000 }],
+          sellFor: [{ vendor: { name: PRAPOR_ID }, price: 500, currency: "RUB", priceRUB: 500 }],
+        }),
+      },
+      {
+        id: KEY_ID,
+        normalizedName: "dorm room 314 marked key",
+        name: "Dorm room 314 marked key",
+        shortName: "314",
+        wikiTitle: null,
+        json: JSON.stringify({ id: KEY_ID, name: "Dorm room 314 marked key" }),
+      },
+      {
+        id: "5780cf7f2459777de4559323",
+        normalizedName: "dorm room 204 key",
+        name: "Dorm room 204 key",
+        shortName: "204",
+        wikiTitle: null,
+        json: JSON.stringify({ id: "5780cf7f2459777de4559323", name: "Dorm room 204 key" }),
+      },
+    ]);
+    store.replaceEntitiesForKind("regular", "en", "map", [
+      {
+        id: MAP_ID,
+        normalizedName: "customs",
+        name: "Customs",
+        shortName: null,
+        wikiTitle: null,
+        json: JSON.stringify({
+          id: MAP_ID,
+          name: "Customs",
+          locks: [{ key: KEY_ID, lockType: "door" }],
+          transits: [{ map: WOODS_ID }],
+        }),
+      },
+      {
+        id: WOODS_ID,
+        normalizedName: "woods",
+        name: "Woods",
+        shortName: null,
+        wikiTitle: null,
+        json: JSON.stringify({ id: WOODS_ID, name: "Woods" }),
+      },
+    ]);
+    store.setMeta("tdev:regular:en:maps_meta", JSON.stringify({ goonReports: [{ map: MAP_ID }] }));
+    store.replaceEntitiesForKind("regular", "en", "task", [
+      {
+        id: TASK_ID,
+        normalizedName: "debut",
+        name: "Debut",
+        shortName: null,
+        wikiTitle: null,
+        json: JSON.stringify({
+          id: TASK_ID,
+          name: "Debut",
+          trader: { id: PRAPOR_ID, name: PRAPOR_ID },
+          objectives: [{ type: "shoot", description: "Eliminate 5 scavs" }],
+        }),
+      },
+      {
+        id: TASK2_ID,
+        normalizedName: "golden swag",
+        name: "Golden Swag",
+        shortName: null,
+        wikiTitle: null,
+        json: JSON.stringify({
+          id: TASK2_ID,
+          name: "Golden Swag",
+          trader: { id: PRAPOR_ID, name: PRAPOR_ID },
+          map: { id: MAP_ID, name: MAP_ID },
+          neededKeys: [{ keys: [{ id: KEY_ID, name: KEY_ID }], map: { id: MAP_ID, name: MAP_ID } }],
+          objectives: [{ type: "findItem", description: "Find Gilded Zibbo" }],
+        }),
+      },
+    ]);
+    const bigEquipment = Array.from({ length: 1600 }, () => ({
+      item: { id: LEDX_ID, name: LEDX_ID },
+      count: 1,
+    }));
+    store.replaceEntitiesForKind("regular", "en", "mob", [
+      {
+        id: BOSS_ID,
+        normalizedName: "tagilla",
+        name: "Tagilla",
+        shortName: null,
+        wikiTitle: null,
+        json: JSON.stringify({
+          id: BOSS_ID,
+          name: "Tagilla",
+          equipment: bigEquipment,
+          items: [{ id: KEY_ID, name: KEY_ID }],
+        }),
+      },
+    ]);
+    store.replaceEntitiesForKind("regular", "en", "hideout", [
+      {
+        id: STATION_ID,
+        normalizedName: "workbench",
+        name: "Workbench",
+        shortName: null,
+        wikiTitle: null,
+        json: JSON.stringify({
+          id: STATION_ID,
+          name: "Workbench",
+          levels: [
+            {
+              level: 1,
+              constructionTime: 60,
+              itemRequirements: [{ item: { id: LEDX_ID, name: LEDX_ID }, count: 1 }],
+              stationLevelRequirements: [{ station: { id: STATION_REQ_ID, name: STATION_REQ_ID }, level: 1 }],
+              traderRequirements: [{ trader: { id: PRAPOR_ID, name: PRAPOR_ID }, level: 2 }],
+            },
+          ],
+        }),
+      },
+      {
+        id: STATION_REQ_ID,
+        normalizedName: "generator",
+        name: "Generator",
+        shortName: null,
+        wikiTitle: null,
+        json: JSON.stringify({ id: STATION_REQ_ID, name: "Generator", levels: [] }),
+      },
+    ]);
+    store.replaceEntitiesForKind("regular", "en", "barter", [
+      {
+        id: BARTER_ID,
+        normalizedName: "barter-1",
+        name: "barter-1",
+        shortName: null,
+        wikiTitle: null,
+        json: JSON.stringify({
+          id: BARTER_ID,
+          trader: { id: PRAPOR_ID, name: PRAPOR_ID },
+          level: 1,
+          taskUnlock: { id: TASK_ID, name: TASK_ID },
+          requiredItems: [{ item: { id: LEDX_ID, name: LEDX_ID }, count: 1 }],
+          rewardItems: [{ item: { id: KEY_ID, name: KEY_ID }, count: 1 }],
+        }),
+      },
+    ]);
+    store.replaceEntitiesForKind("regular", "en", "craft", [
+      {
+        id: CRAFT_ID,
+        normalizedName: "craft-1",
+        name: "craft-1",
+        shortName: null,
+        wikiTitle: null,
+        json: JSON.stringify({
+          id: CRAFT_ID,
+          station: { id: STATION_ID, name: STATION_ID },
+          level: 1,
+          duration: 120,
+          taskUnlock: { id: TASK_ID, name: TASK_ID },
+          requiredItems: [{ item: { id: LEDX_ID, name: LEDX_ID }, count: 1 }],
+          rewardItems: [{ item: { id: KEY_ID, name: KEY_ID }, count: 1 }],
+        }),
+      },
+    ]);
+    store.close();
+
+    // item get: vendor.name hydrated, taskUnlock preserved + taskUnlockName added
+    const itemRes = runSpawn(["item", "get", "LEDX", "--offline", "--no-wiki", "--format", "json"], env);
+    expect(itemRes.exitCode).toBe(0);
+    const itemData = JSON.parse(itemRes.stdout).data.item;
+    expect(itemData.buyFor[0].vendor.name).toBe("Prapor");
+    expect(itemData.sellFor[0].vendor.name).toBe("Prapor");
+    expect(itemData.buyFromTrader[0].taskUnlock).toBe(TASK_ID);
+    expect(itemData.buyFromTrader[0].taskUnlockName).toBe("Debut");
+
+    // task get: neededKeys[].keys[].name hydrated
+    const taskRes = runSpawn(["task", "get", "Golden Swag", "--offline", "--no-wiki", "--format", "json"], env);
+    expect(taskRes.exitCode).toBe(0);
+    expect(JSON.parse(taskRes.stdout).data.task.neededKeys[0].keys[0].name).toBe("Dorm room 314 marked key");
+
+    // map get: additive keyName and mapName while preserving raw IDs
+    const mapRes = runSpawn(["map", "get", "Customs", "--offline", "--no-wiki", "--format", "json"], env);
+    expect(mapRes.exitCode).toBe(0);
+    const mapData = JSON.parse(mapRes.stdout).data.map;
+    expect(mapData.locks[0].key).toBe(KEY_ID);
+    expect(mapData.locks[0].keyName).toBe("Dorm room 314 marked key");
+    expect(mapData.transits[0].map).toBe(WOODS_ID);
+    expect(mapData.transits[0].mapName).toBe("Woods");
+
+    // boss get: piped >128KB output is valid complete JSON + names hydrated + goonReports.mapName
+    const bossRes = runSpawn(["boss", "get", "Tagilla", "--offline", "--no-wiki", "--format", "json"], env);
+    expect(bossRes.exitCode).toBe(0);
+    expect(bossRes.stdout.length).toBeGreaterThan(128_000);
+    const bossData = JSON.parse(bossRes.stdout).data;
+    expect(bossData.boss.equipment[0].item.name).toBe("LEDX Skin Transilluminator");
+    expect(bossData.boss.items[0].name).toBe("Dorm room 314 marked key");
+    expect(bossData.goonReports[0].mapName).toBe("Customs");
+
+    // hideout get: item, station, trader refs hydrated
+    const hideoutRes = runSpawn(["hideout", "get", "Workbench", "--offline", "--no-wiki", "--format", "json"], env);
+    expect(hideoutRes.exitCode).toBe(0);
+    const lv = JSON.parse(hideoutRes.stdout).data.levels[0];
+    expect(lv.itemRequirements[0].item.name).toBe("LEDX Skin Transilluminator");
+    expect(lv.stationLevelRequirements[0].station.name).toBe("Generator");
+    expect(lv.traderRequirements[0].trader.name).toBe("Prapor");
+
+    // barter list & craft list: all refs hydrated
+    const barterRes = runSpawn(["barter", "list", "--offline", "--no-wiki", "--format", "json"], env);
+    expect(barterRes.exitCode).toBe(0);
+    const b0 = JSON.parse(barterRes.stdout).data[0];
+    expect(b0.trader.name).toBe("Prapor");
+    expect(b0.taskUnlock.name).toBe("Debut");
+    expect(b0.requiredItems[0].item.name).toBe("LEDX Skin Transilluminator");
+    expect(b0.rewardItems[0].item.name).toBe("Dorm room 314 marked key");
+
+    const craftRes = runSpawn(["craft", "list", "--offline", "--no-wiki", "--format", "json"], env);
+    expect(craftRes.exitCode).toBe(0);
+    const c0 = JSON.parse(craftRes.stdout).data[0];
+    expect(c0.station.name).toBe("Workbench");
+    expect(c0.taskUnlock.name).toBe("Debut");
+    expect(c0.requiredItems[0].item.name).toBe("LEDX Skin Transilluminator");
+    expect(c0.rewardItems[0].item.name).toBe("Dorm room 314 marked key");
+
+    // --stdin --format md: renders Markdown headings instead of raw JSON
+    const mdBatch = runSpawn(["task", "get", "--stdin", "--offline", "--no-wiki", "--format", "md"], env, "Debut\nGolden Swag\n");
+    expect(mdBatch.exitCode).toBe(0);
+    expect(mdBatch.stdout).toContain("# Debut");
+    expect(mdBatch.stdout).toContain("# Golden Swag");
+    expect(mdBatch.stdout).not.toContain('{"task":');
+
+    // --stdin --format tsv: no raw JSON and identical column count even when row 0 lacks map
+    const tsvBatch = runSpawn(["task", "get", "--stdin", "--offline", "--no-wiki", "--format", "tsv"], env, "Debut\nGolden Swag\n");
+    expect(tsvBatch.exitCode).toBe(0);
+    expect(tsvBatch.stdout).not.toContain('{"id":');
+    const colCounts = tsvBatch.stdout
+      .trimEnd()
+      .split("\n")
+      .map((line) => line.split("\t").length);
+    expect(new Set(colCounts).size).toBe(1);
+    expect(tsvBatch.stdout).toContain("Customs");
+
+    // all-fail --stdin NOT_FOUND: exit 3, reports every failed query
+    const allMissJson = runSpawn(["task", "get", "--stdin", "--offline", "--no-wiki", "--format", "json"], env, "missing_one\nmissing_two\n");
+    expect(allMissJson.exitCode).toBe(3);
+    const missPayload = JSON.parse(allMissJson.stderr).error;
+    expect(missPayload.code).toBe("NOT_FOUND");
+    expect(missPayload.details.errors.map((e: { query: string }) => e.query)).toEqual(["missing_one", "missing_two"]);
+
+    const allMissMd = runSpawn(["task", "get", "--stdin", "--offline", "--no-wiki", "--format", "md"], env, "missing_one\nmissing_two\n");
+    expect(allMissMd.exitCode).toBe(3);
+    expect(allMissMd.stderr).toContain("missing_one");
+    expect(allMissMd.stderr).toContain("missing_two");
+
+    // all-fail --stdin AMBIGUOUS: exit 4, reports every failed query
+    const allAmbig = runSpawn(["item", "get", "--stdin", "--offline", "--no-wiki", "--format", "json"], env, "dorm\nkey\n");
+    expect(allAmbig.exitCode).toBe(4);
+    const ambigPayload = JSON.parse(allAmbig.stderr).error;
+    expect(ambigPayload.code).toBe("AMBIGUOUS");
+    expect(ambigPayload.details.errors.map((e: { query: string }) => e.query)).toEqual(["dorm", "key"]);
+    } finally {
+      rmSync(tmp.dir, { recursive: true, force: true });
+    }
   });
 });
