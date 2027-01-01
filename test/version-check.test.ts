@@ -58,7 +58,7 @@ describe("CLI update check", () => {
       });
       expect(calls).toBe(1);
       expect(first).toContain("tarkov-cli 99.0.0 is available");
-      expect(first).toContain("npm i -g tarkov-cli@latest");
+      expect(first).toContain("Update to the latest release");
 
       const withinTtl = await checkCliUpdate(store, {
         currentVersion: "1.0.2",
@@ -155,6 +155,6 @@ describe("CLI update check", () => {
       warnings?: string[];
     };
     expect(onlineJson.data.cliVersion).toBe(CLI_VERSION);
-    expect(onlineJson.warnings?.some((w) => w.includes("99.1.0") && w.includes("bunx tarkov-cli@latest"))).toBe(true);
+    expect(onlineJson.warnings?.some((w) => w.includes("99.1.0") && w.includes("Update to the latest release"))).toBe(true);
   });
 });

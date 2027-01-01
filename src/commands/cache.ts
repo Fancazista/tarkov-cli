@@ -86,7 +86,7 @@ export async function checkCliUpdate(
   }
 
   if (latestVersion && isNewerSemver(latestVersion, currentVersion)) {
-    return `tarkov-cli ${latestVersion} is available (current: ${currentVersion}). Upgrade: npm i -g tarkov-cli@latest (or bun i -g tarkov-cli@latest), or run via bunx tarkov-cli@latest.`;
+    return `tarkov-cli ${latestVersion} is available (current: ${currentVersion}). Update to the latest release with the upgrade command for your setup.`;
   }
 
   return null;

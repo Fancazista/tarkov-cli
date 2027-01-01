@@ -35,4 +35,4 @@ Run `tarkov --help` or `tarkov <command> --help` for options and examples:
 - Check `sources` in JSON output (`stale`, `fetchedAt`, `fallbackFrom`) before citing time-sensitive prices.
 - `tarkov.dev` `kappaRequired` and `lightkeeperRequired` flags are derived from an incomplete requirement graph. Run `tarkov task get "<name>" --with-guide` for Kappa or Lightkeeper questions.
 - Run `tarkov update` when output warns that a newer game version is available.
-- When output `warnings` report a newer `tarkov-cli` release, share the upgrade command with the user or re-run with `bunx tarkov-cli@latest` if online.
+- When output `warnings` report a newer `tarkov-cli` release, ask the user if they want to update to the latest release using the upgrade command for their setup.
