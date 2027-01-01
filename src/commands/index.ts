@@ -8,7 +8,7 @@ import { FandomClient } from "../sources/fandom/client.ts";
 import { TarkovDevClient } from "../sources/tarkov-dev/client.ts";
 import { openStore } from "../store/db.ts";
 import { SyncEngine } from "../sync/engine.ts";
-import { CLI_VERSION, runCache, runUpdate, runVersion } from "./cache.ts";
+import { CLI_VERSION, checkCliUpdate, runCache, runUpdate, runVersion } from "./cache.ts";
 import {
   runBarter,
   runBoss,
@@ -31,6 +31,8 @@ export interface CliRunDeps {
   stdinText?: string;
   tdev?: TarkovDevClient;
   fandom?: FandomClient;
+  fetchFn?: typeof fetch;
+  now?: () => number;
 }
 
 export interface CliRunOutput {
@@ -82,12 +84,13 @@ export async function runCli(argv: string[], deps: CliRunDeps = {}): Promise<Cli
     try {
       const tdev = deps.tdev ?? new TarkovDevClient({ userAgent: config.userAgent, rps, timeoutMs });
       const fandom = deps.fandom ?? new FandomClient({ userAgent: config.userAgent, rps, timeoutMs });
+      const offline = parsed.global.offline || config.offline;
       const engine = new SyncEngine({
         config,
         store,
         tdev,
         fandom,
-        offline: parsed.global.offline || config.offline,
+        offline,
         refresh: parsed.global.refresh,
         force: parsed.global.force,
         noWiki: parsed.global.noWiki,
@@ -148,6 +151,18 @@ export async function runCli(argv: string[], deps: CliRunDeps = {}): Promise<Cli
           throw new AppError("USAGE", `Unknown command: ${cmd}`, {
             nextCommand: "tarkov --help",
           });
+      }
+
+      if (!offline && cmd !== "cache") {
+        const updateWarning = await checkCliUpdate(store, {
+          offline,
+          fetchFn: deps.fetchFn,
+          now: deps.now,
+          userAgent: config.userAgent,
+        });
+        if (updateWarning) {
+          result.warnings = [...(result.warnings ?? []), updateWarning];
+        }
       }
 
       const stderr =
