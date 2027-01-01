@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { getNumberFlag, parseArgv } from "../cli/args.ts";
 import { formatError, formatResult, resolveOutputFormat } from "../cli/format.ts";
 import { getHelpText } from "../cli/help.ts";
-import { loadConfig } from "../config/index.ts";
+import { loadConfig, resolveConfig } from "../config/index.ts";
 import { AppError, EXIT_CODES, type OutputFormat } from "../domain/types.ts";
 import { FandomClient } from "../sources/fandom/client.ts";
 import { TarkovDevClient } from "../sources/tarkov-dev/client.ts";
@@ -70,18 +70,7 @@ export async function runCli(argv: string[], deps: CliRunDeps = {}): Promise<Cli
       return { exitCode: EXIT_CODES.OK, stdout: `${formatResult(res, format)}\n`, stderr: "" };
     }
 
-    const config = loadConfig();
-    if (!config) {
-      format = resolveOutputFormat(parsed.global.format, undefined, isTty);
-      throw new AppError(
-        "CONFIG_MISSING",
-        "tarkov-cli is not configured yet.",
-        {
-          hint: "Run setup once to choose language and game mode.",
-          nextCommand: "tarkov setup --lang en --mode regular",
-        },
-      );
-    }
+    const { config } = resolveConfig();
 
     format = resolveOutputFormat(parsed.global.format, config.format, isTty);
 

@@ -3,17 +3,17 @@
 # tarkov-cli
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-9a8866?style=flat-square&labelColor=111315)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0-9a8866?style=flat-square&labelColor=111315)](package.json)
-[![Bun >= 1.2.0](https://img.shields.io/badge/runtime-Bun_%3E%3D1.2.0-9a8866?style=flat-square&labelColor=111315)](#install-cli)
+[![Version](https://img.shields.io/badge/version-1.0.0-9a8866?style=flat-square&labelColor=111315)](package.json)
+[![Node >= 24 | Bun >= 1.5](https://img.shields.io/badge/runtime-Node_%3E%3D24_%7C_Bun_%3E%3D1.5-9a8866?style=flat-square&labelColor=111315)](#install-cli)
 [![Zero runtime deps](https://img.shields.io/badge/dependencies-0-9a8866?style=flat-square&labelColor=111315)](package.json)
 [![json.tarkov.dev](https://img.shields.io/badge/data-json.tarkov.dev-9a8866?style=flat-square&labelColor=111315)](https://json.tarkov.dev/)
 [![Fandom Wiki](https://img.shields.io/badge/wiki-CC_BY--NC--SA_3.0-9a8866?style=flat-square&labelColor=111315)](https://escapefromtarkov.fandom.com/)
 
-Agent-first CLI and skill for Escape from Tarkov combining [json.tarkov.dev](https://json.tarkov.dev/) with the [Escape from Tarkov Fandom Wiki](https://escapefromtarkov.fandom.com/api.php) over a local `bun:sqlite` WAL/FTS5 cache. Zero runtime dependencies.
+Agent-first CLI and skill for Escape from Tarkov combining [json.tarkov.dev](https://json.tarkov.dev/) with the [Escape from Tarkov Fandom Wiki](https://escapefromtarkov.fandom.com/api.php) over a local `node:sqlite` WAL/FTS5 cache. Zero runtime dependencies.
 
 ## Install plugin for agents
 
-Plugin installation adds `skills/tarkov/SKILL.md`. Also install the `tarkov` CLI below (or let the agent prompt you to install it) so `tarkov` is on `PATH`.
+Plugin installation adds `skills/tarkov/SKILL.md`. Agents run `tarkov` if it is on `PATH`, or fall back to `bunx tarkov-cli` / `npx -y tarkov-cli` with no global install required.
 
 **Antigravity**
 
@@ -60,7 +60,7 @@ tarkov setup --skill-dir ./my-agent/skills
 
 ### Use the skill
 
-After installing the plugin, invoke the skill in chat or ask in plain English. On first use, if `tarkov` is not configured yet, the agent runs `tarkov setup --lang en --mode regular` (or asks your language and mode).
+After installing the plugin, invoke the skill in chat or ask in plain English. Defaults (`en`, `regular`) work automatically with no config file required; run `tarkov setup` only to change defaults.
 
 **Antigravity, Grok Build, and Codex**
 
@@ -87,33 +87,24 @@ Check if my cached Tarkov data is behind the latest patch and update if needed.
 
 ## Install CLI
 
-Bun `>= 1.2.0` is required at runtime because `tarkov` uses `bun:sqlite` and `#!/usr/bin/env bun`. Install the package with whichever package manager you prefer.
+Node `>= 24.0.0` or Bun `>= 1.5.0` is supported. The CLI ships as a single `dist/tarkov.js` bundle with zero runtime dependencies.
 
-**bun**
-
-```bash
-bun install -g github:Fancazista/tarkov-cli
-```
-
-**pnpm**
+**Run without installing**
 
 ```bash
-pnpm add -g github:Fancazista/tarkov-cli
+npx tarkov-cli search LEDX
+bunx tarkov-cli search LEDX
 ```
 
-**npm**
+**Global install (optional)**
 
 ```bash
-npm install -g github:Fancazista/tarkov-cli
+npm install -g tarkov-cli
+bun install -g tarkov-cli
+pnpm add -g tarkov-cli
 ```
 
-**yarn**
-
-```bash
-yarn global add github:Fancazista/tarkov-cli
-```
-
-Then configure your language and game mode once:
+Defaults (`en`, `regular`) work without a config file. Run `tarkov setup` only to customize defaults:
 
 ```bash
 tarkov setup --lang en --mode regular
@@ -123,28 +114,31 @@ For local development:
 
 ```bash
 bun install
-bun src/index.ts setup --lang en --mode regular --install-skill agents
+bun run build
+bun src/index.ts search LEDX
 ```
 
 ## Usage
 
+`npx tarkov-cli` and `bunx tarkov-cli` work identically to `tarkov`.
+
 ```bash
-bun src/index.ts search LEDX
-bun src/index.ts item get LEDX --with-prices --with-tasks
-bun src/index.ts task get Debut --with-guide
-bun src/index.ts map get Customs --with-extracts --with-bosses --with-pins
-bun src/index.ts price get LEDX --history
-bun src/index.ts guide get Ballistics
-bun src/index.ts update --dry-run
-bun src/index.ts cache sync --all --dry-run
+tarkov search LEDX
+tarkov item get LEDX --with-prices --with-tasks
+tarkov task get Debut --with-guide
+tarkov map get Customs --with-extracts --with-bosses --with-pins
+tarkov price get LEDX --history
+tarkov guide get Ballistics
+tarkov update --dry-run
+tarkov cache sync --all --dry-run
 ```
 
-Global flags: `--format json|md|tsv`, `--offline`, `--no-wiki`, `--refresh`, `--force`, `--stdin`. Run `bun src/index.ts --help` or `<cmd> --help` for all commands and options.
+Global flags: `--format json|md|tsv`, `--offline`, `--no-wiki`, `--refresh`, `--force`, `--stdin`. Run `tarkov --help` or `<cmd> --help` for all commands and options.
 
 ## Verify
 
 ```bash
-bun run typecheck && bun test
+bun run typecheck && bun test && bun run build
 ```
 
 ## License and attribution

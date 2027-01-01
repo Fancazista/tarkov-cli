@@ -59,10 +59,11 @@ describe("plugin manifests", () => {
 
   test("Claude and Codex marketplace manifests match plugin name and avoid parent traversal", () => {
     const claudeMkt = readJson(".claude-plugin/marketplace.json");
-    const claudePlugins = claudeMkt.plugins as Array<{ name: string; source: string }>;
+    const claudePlugins = claudeMkt.plugins as Array<{ name: string; source: string; version?: string }>;
     expect(claudePlugins.length).toBe(1);
     expect(claudePlugins[0]?.name).toBe("tarkov-cli");
     expect(claudePlugins[0]?.source).not.toContain("..");
+    expect(claudePlugins[0]?.version).toBe(String(version));
 
     const codexMkt = readJson(".agents/plugins/marketplace.json");
     const codexPlugins = codexMkt.plugins as Array<{ name: string; source: { source: string; path: string } }>;

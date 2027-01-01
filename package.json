@@ -1,7 +1,7 @@
 {
   "name": "tarkov-cli",
-  "version": "0.1.0",
-  "description": "Escape from Tarkov CLI and AI agent skill for Claude Code, Antigravity, Grok Build, and Codex. Look up items, ammo, tasks, keys, maps, bosses, hideout crafts, barters, flea prices, and Fandom wiki guides from json.tarkov.dev and the EFT Wiki with a local bun:sqlite cache.",
+  "version": "1.0.0",
+  "description": "Escape from Tarkov CLI and AI agent skill for Claude Code, Antigravity, Grok Build, and Codex. Look up items, ammo, tasks, keys, maps, bosses, hideout crafts, barters, flea prices, and Fandom wiki guides from json.tarkov.dev and the EFT Wiki with a local node:sqlite cache.",
   "type": "module",
   "license": "MIT",
   "author": "Fancazista <62707286+Fancazista@users.noreply.github.com>",
@@ -36,13 +36,14 @@
     "game-data"
   ],
   "engines": {
-    "bun": ">=1.2.0"
+    "node": ">=24.0.0"
   },
   "bin": {
-    "tarkov": "./src/index.ts"
+    "tarkov": "./dist/tarkov.js",
+    "tarkov-cli": "./dist/tarkov.js"
   },
   "files": [
-    "src",
+    "dist",
     "skills",
     "assets",
     "plugin.json",
@@ -59,6 +60,9 @@
   "scripts": {
     "typecheck": "bunx tsc --noEmit",
     "test": "bun test",
+    "build": "bun build src/index.ts --target=node --minify --outfile dist/tarkov.js",
+    "version:bump": "bun scripts/bump-version.ts",
+    "prepublishOnly": "bun run typecheck && bun test && bun run build",
     "start": "bun src/index.ts"
   },
   "devDependencies": {
