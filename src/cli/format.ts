@@ -1,5 +1,5 @@
 import { formatRub } from "../domain/normalize.ts";
-import type { CliError, LookupResult, OutputFormat, SourceMeta } from "../domain/types.ts";
+import type { BatchItemError, CliError, LookupResult, OutputFormat, SourceMeta } from "../domain/types.ts";
 
 export function resolveOutputFormat(
   flagFormat?: OutputFormat,
@@ -25,6 +25,11 @@ function formatSourcesFooter(sources: SourceMeta[]): string {
 function formatWarnings(warnings?: string[]): string {
   if (!warnings || warnings.length === 0) return "";
   return `\nWarnings:\n${warnings.map((w) => `- ${w}`).join("\n")}\n`;
+}
+
+function formatBatchErrors(errors?: BatchItemError[]): string {
+  if (!errors || errors.length === 0) return "";
+  return `\nErrors:\n${errors.map((e) => `- ${e.query}: [${e.code}] ${e.message}`).join("\n")}\n`;
 }
 
 function escapeTsv(value: unknown): string {
@@ -319,8 +324,9 @@ export function formatResult(result: LookupResult<unknown>, format: OutputFormat
     case "md": {
       const body = formatMdBody(result);
       const warns = formatWarnings(result.warnings);
+      const errs = formatBatchErrors(result.errors);
       const footer = formatSourcesFooter(result.sources);
-      return `${body}${warns}${footer}`.trimEnd();
+      return `${body}${warns}${errs}${footer}`.trimEnd();
     }
     default: {
       const _exhaustive: never = format;
