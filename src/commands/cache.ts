@@ -6,11 +6,91 @@ import {
   type EntityKind,
   type LookupResult,
 } from "../domain/types.ts";
+import type { TarkovStore } from "../store/db.ts";
 import type { SyncEngine, SyncPhase } from "../sync/engine.ts";
-import { CLI_VERSION } from "../version.ts";
+import { CLI_VERSION, DEFAULT_USER_AGENT } from "../version.ts";
 import type { CommandContext } from "./setup.ts";
 
 export { CLI_VERSION };
+
+const CLI_UPDATE_TTL_MS = 30 * 60 * 1000;
+const CLI_UPDATE_TIMEOUT_MS = 1500;
+const CLI_REGISTRY_LATEST_URL = "https://registry.npmjs.org/tarkov-cli/latest";
+const CLI_LATEST_VERSION_KEY = "cli_latest_version";
+const CLI_LATEST_CHECKED_AT_KEY = "cli_latest_checked_at";
+
+const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
+
+export function isNewerSemver(candidate: string, current: string): boolean {
+  const c = SEMVER_RE.exec(candidate.trim());
+  const cur = SEMVER_RE.exec(current.trim());
+  if (!c || !cur) return false;
+  for (let i = 1; i <= 3; i += 1) {
+    const cv = Number(c[i]);
+    const curv = Number(cur[i]);
+    if (cv > curv) return true;
+    if (cv < curv) return false;
+  }
+  return false;
+}
+
+export interface CliUpdateCheckOptions {
+  offline?: boolean;
+  currentVersion?: string;
+  fetchFn?: typeof fetch;
+  now?: () => number;
+  userAgent?: string;
+  ttlMs?: number;
+  timeoutMs?: number;
+}
+
+export async function checkCliUpdate(
+  store: TarkovStore,
+  options: CliUpdateCheckOptions = {},
+): Promise<string | null> {
+  if (options.offline) return null;
+
+  const currentVersion = options.currentVersion ?? CLI_VERSION;
+  const nowMs = (options.now ?? Date.now)();
+  const ttlMs = options.ttlMs ?? CLI_UPDATE_TTL_MS;
+  const timeoutMs = options.timeoutMs ?? CLI_UPDATE_TIMEOUT_MS;
+  const fetchFn = options.fetchFn ?? fetch;
+
+  const checkedAtRaw = store.getMeta(CLI_LATEST_CHECKED_AT_KEY);
+  const checkedAtMs = checkedAtRaw ? Date.parse(checkedAtRaw) : Number.NaN;
+  const isFresh = Number.isFinite(checkedAtMs) && nowMs - checkedAtMs < ttlMs;
+
+  let latestVersion = store.getMeta(CLI_LATEST_VERSION_KEY);
+
+  if (!isFresh) {
+    try {
+      const resp = await fetchFn(CLI_REGISTRY_LATEST_URL, {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": options.userAgent ?? DEFAULT_USER_AGENT,
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      store.setMeta(CLI_LATEST_CHECKED_AT_KEY, new Date(nowMs).toISOString());
+      if (resp.ok) {
+        const body = (await resp.json()) as { version?: unknown };
+        if (typeof body.version === "string" && SEMVER_RE.test(body.version.trim())) {
+          latestVersion = body.version.trim();
+          store.setMeta(CLI_LATEST_VERSION_KEY, latestVersion);
+        }
+      }
+    } catch {
+      store.setMeta(CLI_LATEST_CHECKED_AT_KEY, new Date(nowMs).toISOString());
+      return null;
+    }
+  }
+
+  if (latestVersion && isNewerSemver(latestVersion, currentVersion)) {
+    return `tarkov-cli ${latestVersion} is available (current: ${currentVersion}). Upgrade: npm i -g tarkov-cli@latest (or bun i -g tarkov-cli@latest), or run via bunx tarkov-cli@latest.`;
+  }
+
+  return null;
+}
 
 const VALID_PHASES = new Set<SyncPhase>([
   "version",
