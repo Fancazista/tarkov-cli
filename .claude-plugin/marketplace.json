@@ -10,7 +10,7 @@
       "name": "tarkov-cli",
       "source": "./",
       "description": "Look up Escape from Tarkov items, tasks, keys, maps, bosses, traders, hideout, barters, crafts, prices, and Fandom wiki guides via the local tarkov CLI.",
-      "version": "1.0.2"
+      "version": "1.0.3"
     }
   ]
 }

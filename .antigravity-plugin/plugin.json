@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "tarkov-cli",
   "displayName": "Tarkov CLI",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Look up Escape from Tarkov items, tasks, keys, maps, bosses, traders, hideout, barters, crafts, prices, and Fandom wiki guides via the local tarkov CLI.",
   "logo": "assets/logo.jpg",
   "author": {
