@@ -1,6 +1,6 @@
 {
   "name": "tarkov-cli",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Escape from Tarkov CLI and AI agent skill for Claude Code, Antigravity, Grok Build, and Codex. Look up items, ammo, tasks, keys, maps, bosses, hideout crafts, barters, flea prices, and Fandom wiki guides from json.tarkov.dev and the EFT Wiki with a local node:sqlite cache.",
   "type": "module",
   "license": "MIT",
