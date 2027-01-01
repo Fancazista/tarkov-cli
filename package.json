@@ -1,0 +1,68 @@
+{
+  "name": "tarkov-cli",
+  "version": "0.1.0",
+  "description": "Escape from Tarkov CLI and AI agent skill for Claude Code, Antigravity, Grok Build, and Codex. Look up items, ammo, tasks, keys, maps, bosses, hideout crafts, barters, flea prices, and Fandom wiki guides from json.tarkov.dev and the EFT Wiki with a local bun:sqlite cache.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Fancazista <62707286+Fancazista@users.noreply.github.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Fancazista/tarkov-cli.git"
+  },
+  "homepage": "https://github.com/Fancazista/tarkov-cli#readme",
+  "bugs": {
+    "url": "https://github.com/Fancazista/tarkov-cli/issues"
+  },
+  "keywords": [
+    "escape-from-tarkov",
+    "tarkov",
+    "eft",
+    "tarkov-dev",
+    "tarkov-wiki",
+    "cli",
+    "ai-agent",
+    "agent-skill",
+    "claude-code",
+    "antigravity",
+    "antigravity-plugin",
+    "codex",
+    "grok-build",
+    "bun",
+    "typescript",
+    "sqlite",
+    "fts5",
+    "fandom",
+    "wiki",
+    "game-data"
+  ],
+  "engines": {
+    "bun": ">=1.2.0"
+  },
+  "bin": {
+    "tarkov": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "skills",
+    "assets",
+    "plugin.json",
+    ".antigravity-plugin",
+    ".claude-plugin",
+    ".cursor-plugin",
+    ".codex-plugin",
+    ".agents/plugins",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CONTRIBUTING.md"
+  ],
+  "scripts": {
+    "typecheck": "bunx tsc --noEmit",
+    "test": "bun test",
+    "start": "bun src/index.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.8.0"
+  }
+}

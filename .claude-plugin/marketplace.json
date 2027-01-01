@@ -1,0 +1,16 @@
+{
+  "name": "fancazista-tarkov-cli",
+  "description": "Escape from Tarkov CLI and agent skill backed by json.tarkov.dev and the Fandom wiki.",
+  "owner": {
+    "name": "Fancazista",
+    "email": "62707286+Fancazista@users.noreply.github.com"
+  },
+  "plugins": [
+    {
+      "name": "tarkov-cli",
+      "source": "./",
+      "description": "Look up Escape from Tarkov items, tasks, keys, maps, bosses, traders, hideout, barters, crafts, prices, and Fandom wiki guides via the local tarkov CLI.",
+      "version": "0.1.0"
+    }
+  ]
+}

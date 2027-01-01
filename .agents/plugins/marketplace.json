@@ -1,0 +1,15 @@
+{
+  "name": "fancazista-tarkov-cli",
+  "interface": {
+    "displayName": "Tarkov CLI"
+  },
+  "plugins": [
+    {
+      "name": "tarkov-cli",
+      "source": {
+        "source": "local",
+        "path": "./"
+      }
+    }
+  ]
+}

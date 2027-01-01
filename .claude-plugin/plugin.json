@@ -1,0 +1,20 @@
+{
+  "name": "tarkov-cli",
+  "displayName": "Tarkov CLI",
+  "version": "0.1.0",
+  "description": "Look up Escape from Tarkov items, tasks, keys, maps, bosses, traders, hideout, barters, crafts, prices, and Fandom wiki guides via the local tarkov CLI.",
+  "author": {
+    "name": "Fancazista",
+    "email": "62707286+Fancazista@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/Fancazista/tarkov-cli#readme",
+  "repository": "https://github.com/Fancazista/tarkov-cli",
+  "license": "MIT",
+  "keywords": [
+    "tarkov",
+    "escape-from-tarkov",
+    "cli",
+    "wiki",
+    "fandom"
+  ]
+}

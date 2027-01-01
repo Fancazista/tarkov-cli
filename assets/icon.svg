@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="tarkov-cli logo">
+  <rect width="1024" height="1024" fill="#121315"/>
+  <path fill="#E4DECC" d="M222 339h275v57H393v288h-68V396H222z"/>
+  <path fill="#E4DECC" d="M580 339h166l55 55v57h-67v-31l-24-24h-94l-24 24v183l24 24h94l24-24v-29h67v55l-55 55H580l-55-55V394z"/>
+</svg>
