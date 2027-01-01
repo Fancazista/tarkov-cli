@@ -27,7 +27,7 @@ function formatWarnings(warnings?: string[]): string {
   return `\nWarnings:\n${warnings.map((w) => `- ${w}`).join("\n")}\n`;
 }
 
-function formatBatchErrors(errors?: BatchItemError[]): string {
+export function formatBatchErrors(errors?: BatchItemError[]): string {
   if (!errors || errors.length === 0) return "";
   return `\nErrors:\n${errors.map((e) => `- ${e.query}: [${e.code}] ${e.message}`).join("\n")}\n`;
 }

@@ -142,7 +142,7 @@ Examples:
 
 Subcommands:
   task get <query|id> [--id <bsgId>] [--stdin] [--with-guide] [--with-dialogue] [--with-chain]
-  task list [--trader <name>] [--map <name>] [--search <q>] [--limit <n>]
+  task list [--trader <name>] [--map <name>] [--search <q>] [--sort <name|level|xp>] [--limit <n>]
 
 Examples:
   tarkov task get "Debut" --with-guide

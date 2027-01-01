@@ -477,6 +477,13 @@ export async function runTask(
     const traderFilter = getStringFlag(parsed.flags, "trader")?.toLowerCase();
     const mapFilter = getStringFlag(parsed.flags, "map")?.toLowerCase();
     const searchFilter = getStringFlag(parsed.flags, "search")?.toLowerCase();
+    const sortRaw = (getStringFlag(parsed.flags, "sort") ?? "name").toLowerCase();
+    if (sortRaw !== "name" && sortRaw !== "level" && sortRaw !== "xp") {
+      throw new AppError("USAGE", `Invalid --sort "${sortRaw}". Expected name, level, or xp.`, {
+        nextCommand: "tarkov task --help",
+      });
+    }
+    const sortBy: "name" | "level" | "xp" = sortRaw;
     const limit = getNumberFlag(parsed.flags, "limit") ?? 50;
 
     const refs = await loadTaskRefMaps(engine, mode, lang, sources, warnings, {
@@ -484,7 +491,7 @@ export async function runTask(
       maps: true,
     });
 
-    const tasks = engine.store
+    const matched = engine.store
       .listEntities(mode, lang, "task", 2000)
       .map((e) => hydrateTask(parseJson<TarkovTask>(e.json), refs))
       .filter((t) => {
@@ -503,7 +510,28 @@ export async function runTask(
         }
         if (searchFilter && !t.name.toLowerCase().includes(searchFilter)) return false;
         return true;
-      })
+      });
+
+    matched.sort((a, b) => {
+      switch (sortBy) {
+        case "name":
+          return a.name.localeCompare(b.name);
+        case "level":
+          return (b.minPlayerLevel ?? 0) - (a.minPlayerLevel ?? 0) || a.name.localeCompare(b.name);
+        case "xp":
+          return (b.experience ?? 0) - (a.experience ?? 0) || a.name.localeCompare(b.name);
+        default: {
+          const _exhaustive: never = sortBy;
+          return _exhaustive;
+        }
+      }
+    });
+
+    if (matched.length > limit) {
+      warnings.push(`Showing ${limit} of ${matched.length} matching tasks; pass --limit ${matched.length} to see all.`);
+    }
+
+    const tasks = matched
       .slice(0, limit)
       .map((t) => ({
         id: t.id,

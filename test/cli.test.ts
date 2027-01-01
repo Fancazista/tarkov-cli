@@ -391,6 +391,23 @@ describe("CLI end-to-end", () => {
       experience: 3000,
     });
 
+    const taskListSortedXp = runSpawn(
+      ["task", "list", "--sort", "xp", "--limit", "1", "--offline"],
+      env,
+    );
+    expect(taskListSortedXp.exitCode).toBe(0);
+    const sortedXpJson = JSON.parse(taskListSortedXp.stdout) as {
+      data: Array<{ name: string; experience: number | null }>;
+      warnings: string[];
+    };
+    expect(sortedXpJson.data.length).toBe(1);
+    expect(sortedXpJson.data[0]?.name).toBe("Checking");
+    expect(sortedXpJson.warnings.some((w) => w.includes("Showing 1 of 2 matching tasks"))).toBe(true);
+
+    const taskListBadSort = runSpawn(["task", "list", "--sort", "bogus", "--offline"], env);
+    expect(taskListBadSort.exitCode).toBe(2);
+    expect(JSON.parse(taskListBadSort.stderr).error.code).toBe("USAGE");
+
     const itemTasksRes = runSpawn(["item", "get", "LEDX", "--with-tasks", "--offline", "--format", "json"], env);
     expect(itemTasksRes.exitCode).toBe(0);
     expect(JSON.parse(itemTasksRes.stdout).data.tasks[0]?.trader).toBe("Prapor");
@@ -481,6 +498,16 @@ describe("CLI end-to-end", () => {
     expect(partialBatchMd.exitCode).toBe(0);
     expect(partialBatchMd.stdout).toContain("Errors:");
     expect(partialBatchMd.stdout).toContain("MissingTaskXYZ: [NOT_FOUND]");
+
+    const partialBatchTsv = runSpawn(
+      ["task", "get", "--stdin", "--offline", "--format", "tsv"],
+      env,
+      "MissingTaskXYZ\nDebut\n",
+    );
+    expect(partialBatchTsv.exitCode).toBe(0);
+    expect(partialBatchTsv.stdout).toContain("task\ttraderName");
+    expect(partialBatchTsv.stdout).not.toContain("MissingTaskXYZ");
+    expect(partialBatchTsv.stderr).toContain("MissingTaskXYZ: [NOT_FOUND]");
 
     const allFailBatch = runSpawn(
       ["task", "get", "--stdin", "--offline", "--format", "json"],
