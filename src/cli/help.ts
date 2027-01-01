@@ -37,6 +37,8 @@ Global Flags:
   -h, --help            Show help for a command
   -v, --version         Show CLI version
 
+Note: --stdin batches exit 0 with errors[] on partial failure, or 3/4 listing all failed queries when every query fails.
+
 Examples:
   tarkov setup --lang en --mode regular
   tarkov item get "LEDX" --with-prices --format json
@@ -136,6 +138,7 @@ Subcommands:
 Examples:
   tarkov item get "LEDX" --with-prices
   tarkov item get --id 5c0530ee86f774697952d952 --with-recipes --with-tasks
+  printf "LEDX\\nSalewa\\n" | tarkov item get --stdin --format tsv
   tarkov item list --type ammo --limit 25 --format tsv`,
 
   task: `tarkov task - Look up Escape from Tarkov tasks/quests
@@ -147,6 +150,7 @@ Subcommands:
 Examples:
   tarkov task get "Debut" --with-guide
   tarkov task get "Collector" --with-chain
+  printf "Debut\\nGolden Swag\\n" | tarkov task get --stdin --format md
   tarkov task list --trader Prapor --limit 20`,
 
   key: `tarkov key - Look up keys, doors/locks, flea prices, and required tasks

@@ -675,6 +675,7 @@ export interface TarkovMapLock {
   id?: string;
   lockType?: string;
   key?: string;
+  keyName?: string;
   needsPower?: boolean;
   position?: MapPosition;
 }

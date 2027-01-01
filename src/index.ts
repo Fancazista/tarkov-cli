@@ -8,4 +8,4 @@ if (res.stdout) {
 if (res.stderr) {
   process.stderr.write(res.stderr);
 }
-process.exit(res.exitCode);
+process.exitCode = res.exitCode;

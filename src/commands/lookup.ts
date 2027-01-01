@@ -26,6 +26,7 @@ import {
   type TarkovTrader,
 } from "../domain/types.ts";
 import { parseSections } from "../sources/fandom/parsers.ts";
+import type { ParsedTarkovItem, TraderPriceOffer } from "../sources/tarkov-dev/parsers.ts";
 import type { StoredEntity } from "../store/db.ts";
 import type { SyncEngine } from "../sync/engine.ts";
 import type { CommandContext } from "./setup.ts";
@@ -94,28 +95,37 @@ function parseJson<T>(raw: string): T {
   return JSON.parse(raw) as T;
 }
 
-interface TaskRefMaps {
-  traders: Map<string, string>;
-  maps: Map<string, string>;
-  tasks: Map<string, string>;
-}
+type RefKind = "item" | "trader" | "map" | "task" | "hideout";
+
+type EntityNameMaps = Partial<Record<RefKind, Map<string, string>>>;
+
+const REF_CONFIG: Record<
+  RefKind,
+  { endpoint: "items" | "traders" | "maps" | "tasks" | "hideout"; limit: number }
+> = {
+  item: { endpoint: "items", limit: 10_000 },
+  trader: { endpoint: "traders", limit: 200 },
+  map: { endpoint: "maps", limit: 200 },
+  task: { endpoint: "tasks", limit: 2_000 },
+  hideout: { endpoint: "hideout", limit: 200 },
+};
 
 async function loadEntityNameMap(
   engine: SyncEngine,
   mode: GameMode,
   lang: TarkovLang,
-  kind: "trader" | "map" | "task",
-  endpoint: "traders" | "maps" | "tasks",
+  kind: RefKind,
   sources: SourceMeta[],
   warnings: string[],
 ): Promise<Map<string, string>> {
-  let rows = engine.store.listEntities(mode, lang, kind, 2000);
+  const { endpoint, limit } = REF_CONFIG[kind];
+  let rows = engine.store.listEntities(mode, lang, kind, limit);
   if (rows.length === 0 && !engine.offline) {
     try {
       const ens = await engine.ensureEndpoint(mode, lang, endpoint);
       sources.push(ens.source);
       warnings.push(...ens.warnings);
-      rows = engine.store.listEntities(mode, lang, kind, 2000);
+      rows = engine.store.listEntities(mode, lang, kind, limit);
     } catch (err) {
       warnings.push(`Could not load ${kind} names: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -127,53 +137,98 @@ async function loadEntityNameMap(
   return map;
 }
 
-async function loadTaskRefMaps(
+async function loadEntityNameMaps(
   engine: SyncEngine,
   mode: GameMode,
   lang: TarkovLang,
+  kinds: readonly RefKind[],
   sources: SourceMeta[],
   warnings: string[],
-  opts: { traders?: boolean; maps?: boolean; tasks?: boolean },
-): Promise<TaskRefMaps> {
-  const [traders, maps, tasks] = await Promise.all([
-    opts.traders
-      ? loadEntityNameMap(engine, mode, lang, "trader", "traders", sources, warnings)
-      : Promise.resolve(new Map<string, string>()),
-    opts.maps
-      ? loadEntityNameMap(engine, mode, lang, "map", "maps", sources, warnings)
-      : Promise.resolve(new Map<string, string>()),
-    opts.tasks
-      ? loadEntityNameMap(engine, mode, lang, "task", "tasks", sources, warnings)
-      : Promise.resolve(new Map<string, string>()),
-  ]);
-  return { traders, maps, tasks };
+): Promise<EntityNameMaps> {
+  const entries = await Promise.all(
+    kinds.map(async (kind) => [kind, await loadEntityNameMap(engine, mode, lang, kind, sources, warnings)] as const),
+  );
+  const maps: EntityNameMaps = {};
+  for (const [kind, map] of entries) {
+    maps[kind] = map;
+  }
+  return maps;
 }
 
-function hydrateTask(raw: TarkovTask, refs: TaskRefMaps): TarkovTask {
+function hydrateRef<T extends { id: string; name: string }>(ref: T, map?: Map<string, string>): T {
+  const resolved = map?.get(ref.id);
+  return resolved ? { ...ref, name: resolved } : ref;
+}
+
+function hydrateItemRefs(raw: ParsedTarkovItem, refs: EntityNameMaps): ParsedTarkovItem {
+  const resolveVendor = (vendor: { name: string; normalizedName?: string }) => {
+    const resolved = refs.trader?.get(vendor.name);
+    return resolved ? { ...vendor, name: resolved } : vendor;
+  };
+  const annotateOffer = (offer: TraderPriceOffer): TraderPriceOffer => {
+    if (!offer.taskUnlock) return offer;
+    const taskUnlockName = refs.task?.get(offer.taskUnlock);
+    return taskUnlockName ? { ...offer, taskUnlockName } : offer;
+  };
   return {
     ...raw,
-    trader: {
-      ...raw.trader,
-      name: refs.traders.get(raw.trader.id) ?? raw.trader.name,
-    },
-    map: raw.map
-      ? { ...raw.map, name: refs.maps.get(raw.map.id) ?? raw.map.name }
-      : raw.map,
+    buyFor: raw.buyFor?.map((o) => ({ ...o, vendor: resolveVendor(o.vendor) })),
+    sellFor: raw.sellFor?.map((o) => ({ ...o, vendor: resolveVendor(o.vendor) })),
+    buyFromTrader: raw.buyFromTrader?.map(annotateOffer),
+  };
+}
+
+function hydrateTask(raw: TarkovTask, refs: EntityNameMaps): TarkovTask {
+  return {
+    ...raw,
+    trader: hydrateRef(raw.trader, refs.trader),
+    map: raw.map ? hydrateRef(raw.map, refs.map) : raw.map,
     taskRequirements: raw.taskRequirements?.map((r) => ({
       ...r,
-      task: { ...r.task, name: refs.tasks.get(r.task.id) ?? r.task.name },
+      task: hydrateRef(r.task, refs.task),
     })),
     objectives: raw.objectives?.map((o) =>
       o.maps
-        ? { ...o, maps: o.maps.map((m) => ({ ...m, name: refs.maps.get(m.id) ?? m.name })) }
+        ? { ...o, maps: o.maps.map((m) => hydrateRef(m, refs.map)) }
         : o,
     ),
-    neededKeys: raw.neededKeys?.map((nk) =>
-      nk.map
-        ? { ...nk, map: { ...nk.map, name: refs.maps.get(nk.map.id) ?? nk.map.name } }
-        : nk,
-    ),
+    neededKeys: raw.neededKeys?.map((nk) => ({
+      ...nk,
+      keys: nk.keys.map((k) => hydrateRef(k, refs.item)),
+      map: nk.map ? hydrateRef(nk.map, refs.map) : nk.map,
+    })),
   };
+}
+
+function hydrateBarter(raw: TarkovBarter, refs: EntityNameMaps): TarkovBarter {
+  return {
+    ...raw,
+    trader: hydrateRef(raw.trader, refs.trader),
+    taskUnlock: raw.taskUnlock ? hydrateRef(raw.taskUnlock, refs.task) : raw.taskUnlock,
+    requiredItems: raw.requiredItems.map((r) => ({ ...r, item: hydrateRef(r.item, refs.item) })),
+    rewardItems: raw.rewardItems.map((r) => ({ ...r, item: hydrateRef(r.item, refs.item) })),
+  };
+}
+
+function hydrateCraft(raw: TarkovCraft, refs: EntityNameMaps): TarkovCraft {
+  return {
+    ...raw,
+    station: hydrateRef(raw.station, refs.hideout),
+    taskUnlock: raw.taskUnlock ? hydrateRef(raw.taskUnlock, refs.task) : raw.taskUnlock,
+    requiredItems: raw.requiredItems.map((r) => ({ ...r, item: hydrateRef(r.item, refs.item) })),
+    rewardItems: raw.rewardItems.map((r) => ({ ...r, item: hydrateRef(r.item, refs.item) })),
+  };
+}
+
+function hydrateGoonReports(reports: unknown[], mapNames?: Map<string, string>): unknown[] {
+  if (!mapNames || mapNames.size === 0) return reports;
+  return reports.map((entry) => {
+    if (typeof entry !== "object" || entry === null) return entry;
+    const rec = entry as Record<string, unknown>;
+    if (typeof rec.map !== "string") return entry;
+    const mapName = mapNames.get(rec.map);
+    return mapName ? { ...rec, mapName } : entry;
+  });
 }
 
 async function runBatchStdin<T>(
@@ -206,7 +261,13 @@ async function runBatchStdin<T>(
   }
 
   if (results.length === 0 && firstErr) {
-    throw firstErr;
+    throw new AppError(firstErr.code, firstErr.message, {
+      ...firstErr.payload,
+      details: {
+        ...firstErr.payload.details,
+        errors,
+      },
+    });
   }
 
   if (errors.length > 0) {
@@ -367,16 +428,23 @@ export async function runItem(
     const c = await engine.ensureEndpoint(mode, lang, "crafts");
     sources.push(b.source, c.source);
   }
-  let traderNames: Map<string, string> | null = null;
+  const itemRefs = await loadEntityNameMaps(
+    engine,
+    mode,
+    lang,
+    withRecipes ? ["trader", "task", "item", "hideout"] : ["trader", "task"],
+    sources,
+    warnings,
+  );
   if (withTasks) {
     const t = await engine.ensureEndpoint(mode, lang, "tasks");
     sources.push(t.source);
-    traderNames = await loadEntityNameMap(engine, mode, lang, "trader", "traders", sources, warnings);
   }
+  const traderNames = itemRefs.trader ?? null;
 
   const buildOne = async (q: string, explicitId?: string) => {
     const ent = resolveEntity(engine, mode, lang, "item", q, "item get", explicitId);
-    const item = parseJson<TarkovItem>(ent.json);
+    const item = hydrateItemRefs(parseJson<ParsedTarkovItem>(ent.json), itemRefs);
     const out: Record<string, unknown> = { item };
 
     if (withPrices) {
@@ -391,7 +459,7 @@ export async function runItem(
     if (withRecipes) {
       const barters = engine.store
         .listEntities(mode, "en", "barter", 2000)
-        .map((e) => parseJson<TarkovBarter>(e.json))
+        .map((e) => hydrateBarter(parseJson<TarkovBarter>(e.json), itemRefs))
         .filter(
           (b) =>
             b.requiredItems.some((r) => r.item.id === item.id) ||
@@ -399,7 +467,7 @@ export async function runItem(
         );
       const crafts = engine.store
         .listEntities(mode, "en", "craft", 2000)
-        .map((e) => parseJson<TarkovCraft>(e.json))
+        .map((e) => hydrateCraft(parseJson<TarkovCraft>(e.json), itemRefs))
         .filter(
           (c) =>
             c.requiredItems.some((r) => r.item.id === item.id) ||
@@ -486,10 +554,7 @@ export async function runTask(
     const sortBy: "name" | "level" | "xp" = sortRaw;
     const limit = getNumberFlag(parsed.flags, "limit") ?? 50;
 
-    const refs = await loadTaskRefMaps(engine, mode, lang, sources, warnings, {
-      traders: true,
-      maps: true,
-    });
+    const refs = await loadEntityNameMaps(engine, mode, lang, ["trader", "map"], sources, warnings);
 
     const matched = engine.store
       .listEntities(mode, lang, "task", 2000)
@@ -565,11 +630,14 @@ export async function runTask(
   const withChain = getBoolFlag(parsed.flags, "with-chain");
   const useStdin = getBoolFlag(parsed.flags, "stdin");
 
-  const refs = await loadTaskRefMaps(engine, mode, lang, sources, warnings, {
-    traders: true,
-    maps: true,
-    tasks: true,
-  });
+  const refs = await loadEntityNameMaps(
+    engine,
+    mode,
+    lang,
+    ["trader", "map", "task", "item"],
+    sources,
+    warnings,
+  );
 
   const buildOne = async (q: string, explicitId?: string) => {
     const ent = resolveEntity(engine, mode, lang, "task", q, "task get", explicitId);
@@ -663,11 +731,12 @@ export async function runKey(
   }
   addStaleWarning(engine, warnings);
 
-  const traderNames = await loadEntityNameMap(engine, mode, lang, "trader", "traders", sources, warnings);
+  const keyRefs = await loadEntityNameMaps(engine, mode, lang, ["trader", "task"], sources, warnings);
+  const traderNames = keyRefs.trader ?? new Map<string, string>();
 
   const buildOne = async (q: string, explicitId?: string) => {
     const ent = resolveEntity(engine, mode, lang, "item", q, "key get", explicitId);
-    const key = parseJson<TarkovItem>(ent.json);
+    const key = hydrateItemRefs(parseJson<ParsedTarkovItem>(ent.json), keyRefs);
     const prices = engine.store.getPrices(mode, key.id).map((r) => parseJson<TarkovPriceEntry>(r.dataJson));
 
     const maps = engine.store.listEntities(mode, lang, "map", 200).map((e) => parseJson<TarkovMap & { locks?: Array<Record<string, unknown>> }>(e.json));
@@ -675,7 +744,7 @@ export async function runKey(
     for (const m of maps) {
       for (const lk of m.locks ?? []) {
         if (lk.key === key.id || (typeof lk.key === "object" && lk.key !== null && (lk.key as Record<string, unknown>).id === key.id)) {
-          locks.push({ map: m.name, ...lk });
+          locks.push({ map: m.name, keyName: key.name, ...lk });
         }
       }
     }
@@ -766,7 +835,20 @@ export async function runMap(
   }
 
   const ent = resolveEntity(engine, mode, lang, "map", name, "map get");
-  const map = parseJson<TarkovMap>(ent.json);
+  const rawMap = parseJson<TarkovMap>(ent.json);
+  const refs = await loadEntityNameMaps(engine, mode, lang, ["item", "map"], sources, warnings);
+  const map: TarkovMap = {
+    ...rawMap,
+    locks: rawMap.locks?.map((lk) => {
+      const keyName = lk.key ? refs.item?.get(lk.key) : undefined;
+      return keyName ? { ...lk, keyName } : lk;
+    }),
+    transits: rawMap.transits?.map((tr) => {
+      const mapId = typeof tr.map === "string" ? tr.map : undefined;
+      const mapName = mapId ? refs.map?.get(mapId) : undefined;
+      return mapName ? { ...tr, mapName } : tr;
+    }),
+  };
   const out: Record<string, unknown> = { map };
 
   if (getBoolFlag(parsed.flags, "with-pins") && !engine.noWiki) {
@@ -853,9 +935,11 @@ export async function runBoss(
   addStaleWarning(engine, warnings);
 
   const mapsMetaRaw = engine.store.getMeta(`tdev:${mode}:${lang}:maps_meta`);
-  const goonReports = mapsMetaRaw ? (JSON.parse(mapsMetaRaw) as { goonReports?: unknown[] }).goonReports ?? [] : [];
+  const rawGoonReports = mapsMetaRaw ? (JSON.parse(mapsMetaRaw) as { goonReports?: unknown[] }).goonReports ?? [] : [];
 
   if (sub === "list") {
+    const refs = await loadEntityNameMaps(engine, mode, lang, ["map"], sources, warnings);
+    const goonReports = hydrateGoonReports(rawGoonReports, refs.map);
     const mobs = engine.store.listEntities(mode, lang, "mob", 200).map((e) => {
       const m = parseJson<TarkovMob>(e.json);
       return { id: m.id, name: m.name };
@@ -882,8 +966,15 @@ export async function runBoss(
     throw new AppError("USAGE", "Missing boss name.", { nextCommand: 'tarkov boss get "Reshala"' });
   }
 
+  const refs = await loadEntityNameMaps(engine, mode, lang, ["item", "map"], sources, warnings);
+  const goonReports = hydrateGoonReports(rawGoonReports, refs.map);
   const ent = resolveEntity(engine, mode, lang, "mob", name, "boss get");
-  const mob = parseJson<TarkovMob>(ent.json);
+  const rawMob = parseJson<TarkovMob>(ent.json);
+  const mob: TarkovMob = {
+    ...rawMob,
+    equipment: rawMob.equipment?.map((eq) => ({ ...eq, item: hydrateRef(eq.item, refs.item) })),
+    items: rawMob.items?.map((it) => hydrateRef(it, refs.item)),
+  };
   const maps = engine.store.listEntities(mode, lang, "map", 100).map((e) => parseJson<TarkovMap>(e.json));
   const spawns = maps
     .flatMap((m) =>
@@ -938,7 +1029,23 @@ export async function runHideout(
   }
 
   const ent = resolveEntity(engine, mode, lang, "hideout", name, "hideout get");
-  const station = parseJson<TarkovHideoutStation>(ent.json);
+  const rawStation = parseJson<TarkovHideoutStation>(ent.json);
+  const refs = await loadEntityNameMaps(engine, mode, lang, ["item", "hideout", "trader"], sources, warnings);
+  const station: TarkovHideoutStation = {
+    ...rawStation,
+    levels: rawStation.levels.map((lv) => ({
+      ...lv,
+      itemRequirements: lv.itemRequirements?.map((req) => ({ ...req, item: hydrateRef(req.item, refs.item) })),
+      stationLevelRequirements: lv.stationLevelRequirements?.map((req) => ({
+        ...req,
+        station: hydrateRef(req.station, refs.hideout),
+      })),
+      traderRequirements: lv.traderRequirements?.map((req) => ({
+        ...req,
+        trader: hydrateRef(req.trader, refs.trader),
+      })),
+    })),
+  };
   const levelFilter = getNumberFlag(parsed.flags, "level");
   const filteredStation =
     levelFilter !== undefined
@@ -972,9 +1079,10 @@ export async function runBarter(
   const traderFilter = getStringFlag(parsed.flags, "trader")?.toLowerCase();
   const limit = getNumberFlag(parsed.flags, "limit") ?? 50;
 
+  const refs = await loadEntityNameMaps(engine, mode, lang, ["trader", "item", "task"], sources, warnings);
   const barters = engine.store
     .listEntities(mode, "en", "barter", 2000)
-    .map((e) => parseJson<TarkovBarter>(e.json))
+    .map((e) => hydrateBarter(parseJson<TarkovBarter>(e.json), refs))
     .filter((b) => {
       if (traderFilter && !b.trader.name.toLowerCase().includes(traderFilter) && !b.trader.id.toLowerCase().includes(traderFilter)) return false;
       if (itemFilter && !JSON.stringify(b).toLowerCase().includes(itemFilter)) return false;
@@ -1009,9 +1117,10 @@ export async function runCraft(
   const stationFilter = getStringFlag(parsed.flags, "station")?.toLowerCase();
   const limit = getNumberFlag(parsed.flags, "limit") ?? 50;
 
+  const refs = await loadEntityNameMaps(engine, mode, lang, ["hideout", "item", "task"], sources, warnings);
   const crafts = engine.store
     .listEntities(mode, "en", "craft", 2000)
-    .map((e) => parseJson<TarkovCraft>(e.json))
+    .map((e) => hydrateCraft(parseJson<TarkovCraft>(e.json), refs))
     .filter((c) => {
       if (stationFilter && !c.station.name.toLowerCase().includes(stationFilter) && !c.station.id.toLowerCase().includes(stationFilter)) return false;
       if (itemFilter && !JSON.stringify(c).toLowerCase().includes(itemFilter)) return false;

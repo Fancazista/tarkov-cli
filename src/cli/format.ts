@@ -32,10 +32,36 @@ export function formatBatchErrors(errors?: BatchItemError[]): string {
   return `\nErrors:\n${errors.map((e) => `- ${e.query}: [${e.code}] ${e.message}`).join("\n")}\n`;
 }
 
+function summarizeTsvValue(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (Array.isArray(value)) return `${value.length} items`;
+  if (typeof value === "object") {
+    const rec = value as Record<string, unknown>;
+    if (typeof rec.name === "string") return rec.name;
+    if (typeof rec.title === "string") return rec.title;
+    if (typeof rec.id === "string") return rec.id;
+    return `{${Object.keys(rec).join(",")}}`;
+  }
+  return String(value);
+}
+
 function escapeTsv(value: unknown): string {
   if (value === null || value === undefined) return "";
-  const s = typeof value === "object" ? JSON.stringify(value) : String(value);
-  return s.replace(/[\t\r\n]+/g, " ");
+  return summarizeTsvValue(value).replace(/[\t\r\n]+/g, " ");
+}
+
+function unwrapBatchRow(row: Record<string, unknown>): Record<string, unknown> {
+  const wrapperKey = ["task", "item", "key"].find(
+    (k) => row[k] !== null && typeof row[k] === "object" && !Array.isArray(row[k]),
+  );
+  if (!wrapperKey) return row;
+  const inner = row[wrapperKey] as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...inner };
+  for (const [k, v] of Object.entries(row)) {
+    if (k === wrapperKey || k in out) continue;
+    out[k] = v;
+  }
+  return out;
 }
 
 function formatTsv(data: unknown): string {
@@ -43,12 +69,14 @@ function formatTsv(data: unknown): string {
     if (data.length === 0) return "";
     const first = data[0];
     if (typeof first === "object" && first !== null) {
-      const keys = Object.keys(first as Record<string, unknown>);
+      const normalized: Array<Record<string, unknown>> = data.map((row) =>
+        typeof row === "object" && row !== null
+          ? unwrapBatchRow(row as Record<string, unknown>)
+          : { value: row },
+      );
+      const keys = Array.from(new Set(normalized.flatMap((obj) => Object.keys(obj))));
       const header = keys.join("\t");
-      const rows = data.map((row) => {
-        const obj = row as Record<string, unknown>;
-        return keys.map((k) => escapeTsv(obj[k])).join("\t");
-      });
+      const rows = normalized.map((obj) => keys.map((k) => escapeTsv(obj[k])).join("\t"));
       return [header, ...rows].join("\n");
     }
     return data.map((v) => escapeTsv(v)).join("\n");
@@ -104,6 +132,13 @@ function formatMdBody(result: LookupResult<unknown>): string {
       .map((entry) => {
         if (typeof entry === "object" && entry !== null) {
           const rec = entry as Record<string, unknown>;
+          const isWrapped =
+            (rec.task !== null && typeof rec.task === "object") ||
+            (rec.item !== null && typeof rec.item === "object") ||
+            (rec.key !== null && typeof rec.key === "object");
+          if (isWrapped) {
+            return formatMdBody({ ...result, data: entry });
+          }
           const name = rec.name ?? rec.title ?? rec.id ?? JSON.stringify(rec);
           const id = rec.id ? ` (${rec.id})` : "";
           const extra = rec.kind ? ` [${rec.kind}]` : "";
@@ -111,7 +146,7 @@ function formatMdBody(result: LookupResult<unknown>): string {
         }
         return `- ${String(entry)}`;
       })
-      .join("\n");
+      .join("\n\n");
   }
 
   if (typeof data !== "object") {
@@ -340,6 +375,15 @@ export function formatError(err: CliError, format: OutputFormat): string {
     return JSON.stringify({ error: err }, null, 2);
   }
   const lines: string[] = [`Error [${err.code}]: ${err.message}`];
+  const batchErrors = Array.isArray(err.details?.errors)
+    ? (err.details.errors as BatchItemError[])
+    : [];
+  if (batchErrors.length > 1) {
+    lines.push("Batch errors:");
+    for (const be of batchErrors) {
+      lines.push(`  - ${be.query}: [${be.code}] ${be.message}`);
+    }
+  }
   if (err.candidates && err.candidates.length > 0) {
     lines.push("Candidates:");
     for (const c of err.candidates.slice(0, 10)) {
