@@ -3,7 +3,7 @@
 # tarkov-cli
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-9a8866?style=flat-square&labelColor=111315)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.2-9a8866?style=flat-square&labelColor=111315)](package.json)
+[![Version](https://img.shields.io/npm/v/tarkov-cli?style=flat-square&label=version&color=9a8866&labelColor=111315)](https://www.npmjs.com/package/tarkov-cli)
 [![Node >= 24 | Bun >= 1.5](https://img.shields.io/badge/runtime-Node_%3E%3D24_%7C_Bun_%3E%3D1.5-9a8866?style=flat-square&labelColor=111315)](#install-cli)
 [![Zero runtime deps](https://img.shields.io/badge/dependencies-0-9a8866?style=flat-square&labelColor=111315)](package.json)
 [![json.tarkov.dev](https://img.shields.io/badge/data-json.tarkov.dev-9a8866?style=flat-square&labelColor=111315)](https://json.tarkov.dev/)
